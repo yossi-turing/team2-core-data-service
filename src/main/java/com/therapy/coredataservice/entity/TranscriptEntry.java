@@ -1,6 +1,7 @@
 package com.therapy.coredataservice.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -8,6 +9,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+
+import com.therapy.coredataservice.crypto.CryptoAttributeConverter;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -35,6 +38,7 @@ public class TranscriptEntry {
     private SpeakerType speaker;
 
     @Column(name = "content", nullable = false, columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String content;
 
     @Column(name = "tts_directives", length = 255)

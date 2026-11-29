@@ -2,6 +2,7 @@ package com.therapy.coredataservice.entity;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -13,6 +14,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+
+import com.therapy.coredataservice.crypto.CryptoAttributeConverter;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,12 +48,15 @@ public class TherapySession {
     private SessionStatus status = SessionStatus.CREATED;
 
     @Column(name = "session_goals", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String sessionGoals;
 
     @Column(name = "focus_topics", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String focusTopics;
 
     @Column(name = "sensitive_boundaries", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String sensitiveBoundaries;
 
     @Column(name = "started_at")
@@ -63,9 +69,11 @@ public class TherapySession {
     private Long durationSeconds;
 
     @Column(name = "therapist_session_notes", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String therapistSessionNotes;
 
     @Column(name = "ai_summary", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String aiSummary;
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
