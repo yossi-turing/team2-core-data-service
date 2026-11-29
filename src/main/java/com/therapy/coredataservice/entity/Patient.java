@@ -2,6 +2,7 @@ package com.therapy.coredataservice.entity;
 
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -12,6 +13,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+
+import com.therapy.coredataservice.crypto.CryptoAttributeConverter;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -34,24 +37,30 @@ public class Patient {
     private UUID therapistId;
 
     @Column(name = "display_alias", nullable = false)
+    @Convert(converter = CryptoAttributeConverter.class)
     private String displayAlias;
 
     @Column(name = "personal_details", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String personalDetails;
 
     @Column(name = "age")
     private Integer age;
 
     @Column(name = "emotional_background", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String emotionalBackground;
 
     @Column(name = "interests_and_safe_topics", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String interestsAndSafeTopics;
 
     @Column(name = "long_term_goals", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String longTermGoals;
 
     @Column(name = "therapist_notes", columnDefinition = "TEXT")
+    @Convert(converter = CryptoAttributeConverter.class)
     private String therapistNotes;
 
     @ElementCollection(fetch = FetchType.EAGER)
