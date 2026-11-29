@@ -1,0 +1,35 @@
+# Git & GitHub
+.git
+.gitignore
+.github
+
+# Build output
+target/
+build/
+
+# Secrets & local environment files
+.env
+.env.*
+!.env.example
+
+# IDE & OS metadata
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+.DS_Store
+Thumbs.db
+*.log
+
+# Documentation & scripts (not required for image build)
+docs/
+scripts/
+.agents/
+README.md
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.cursorrules
+docker-compose.yml
+Dockerfile
