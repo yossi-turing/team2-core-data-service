@@ -66,6 +66,7 @@ class CharacterCatalogRepositoryTest {
         astro.setPersonalityProfilePrompt("אתה אסטרו, חבר סקרן, חם ואמפתי.");
         astro.setVoiceConfigId("voice_astro_he_01");
         astro.setUnityModelAssetId("Astro3DModel");
+        astro.setAvatarUrl("https://cdn.example.com/characters/char_astro.png");
         astro.setAvailableAnimations(List.of(wave, listen));
 
         CharacterEntity rex = new CharacterEntity(
@@ -89,10 +90,12 @@ class CharacterCatalogRepositoryTest {
         assertThat(loadedAstro.getPersonalityProfilePrompt()).isEqualTo("אתה אסטרו, חבר סקרן, חם ואמפתי.");
         assertThat(loadedAstro.getVoiceConfigId()).isEqualTo("voice_astro_he_01");
         assertThat(loadedAstro.getUnityModelAssetId()).isEqualTo("Astro3DModel");
+        assertThat(loadedAstro.getAvatarUrl()).isEqualTo("https://cdn.example.com/characters/char_astro.png");
         assertThat(loadedAstro.getAvailableAnimations())
                 .extracting(AnimationTrigger::getAnimationTriggerId)
                 .containsExactlyInAnyOrder("WAVE_HELLO", "IDLE_LISTEN");
 
+        assertThat(loadedRex.getAvatarUrl()).isNull();
         assertThat(loadedRex.getAvailableAnimations())
                 .extracting(AnimationTrigger::getAnimationTriggerId)
                 .containsExactlyInAnyOrder("WAVE_HELLO", "IDLE_LISTEN");

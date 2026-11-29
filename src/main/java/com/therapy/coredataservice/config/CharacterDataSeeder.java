@@ -6,26 +6,41 @@ import com.therapy.coredataservice.repository.AnimationTriggerRepository;
 import com.therapy.coredataservice.repository.CharacterRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 
 @Component
 public class CharacterDataSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(CharacterDataSeeder.class);
+    static final String DEFAULT_AVATAR_BASE_URL = "https://cdn.example.com/characters";
 
     private final CharacterRepository characterRepository;
     private final AnimationTriggerRepository animationTriggerRepository;
+    private final String avatarBaseUrl;
 
     public CharacterDataSeeder(
             CharacterRepository characterRepository,
             AnimationTriggerRepository animationTriggerRepository
     ) {
+        this(characterRepository, animationTriggerRepository, DEFAULT_AVATAR_BASE_URL);
+    }
+
+    @Autowired
+    public CharacterDataSeeder(
+            CharacterRepository characterRepository,
+            AnimationTriggerRepository animationTriggerRepository,
+            @Value("${app.characters.avatar-base-url:" + DEFAULT_AVATAR_BASE_URL + "}") String avatarBaseUrl
+    ) {
         this.characterRepository = characterRepository;
         this.animationTriggerRepository = animationTriggerRepository;
+        this.avatarBaseUrl = normalizeBaseUrl(avatarBaseUrl);
     }
 
     @Override
@@ -81,6 +96,7 @@ public class CharacterDataSeeder implements CommandLineRunner {
 
     private void seedCharactersIfEmpty(List<AnimationTrigger> availableAnimations) {
         if (characterRepository.count() > 0) {
+            backfillMissingDefaultAvatarUrls();
             log.debug("Characters already exist in DB, skipping character seeding.");
             return;
         }
@@ -95,6 +111,7 @@ public class CharacterDataSeeder implements CommandLineRunner {
                                 + "ללא שיפוטיות. ביטויים אופייניים: 'איזו תגלית מדהימה!', 'בוא נחקור את זה יחד כמו צוות חלל!'.",
                         "voice_astro_he_01",
                         "Astro3DModel",
+                        buildAvatarUrl("char_astro"),
                         availableAnimations
                 ),
                 new CharacterEntity(
@@ -106,6 +123,7 @@ public class CharacterDataSeeder implements CommandLineRunner {
                                 + "ביטויים אופייניים: 'צעד קטן של דינוזאור גדול!', 'גם דינוזאורים מרגישים ככה לפעמים!'.",
                         "voice_rex_he_01",
                         "Rex3DModel",
+                        buildAvatarUrl("char_rex"),
                         availableAnimations
                 ),
                 new CharacterEntity(
@@ -117,11 +135,42 @@ public class CharacterDataSeeder implements CommandLineRunner {
                                 + "ביטויים אופייניים: 'לכל רגש יש מקום אצלי', 'איזה אומץ יש לך שסיפרת לי'.",
                         "voice_leo_he_01",
                         "Leo3DModel",
+                        buildAvatarUrl("char_leo"),
                         availableAnimations
                 )
         );
 
         List<CharacterEntity> savedCharacters = characterRepository.saveAll(defaultCharacters);
         log.info("Seeded {} default characters.", savedCharacters.size());
+    }
+
+    private void backfillMissingDefaultAvatarUrls() {
+        Map<String, String> defaultAvatars = Map.of(
+                "char_astro", buildAvatarUrl("char_astro"),
+                "char_rex", buildAvatarUrl("char_rex"),
+                "char_leo", buildAvatarUrl("char_leo")
+        );
+
+        List<CharacterEntity> updated = characterRepository.findAllById(defaultAvatars.keySet()).stream()
+                .filter(character -> character.getAvatarUrl() == null || character.getAvatarUrl().isBlank())
+                .peek(character -> character.setAvatarUrl(defaultAvatars.get(character.getId())))
+                .toList();
+
+        if (!updated.isEmpty()) {
+            characterRepository.saveAll(updated);
+            log.info("Backfilled missing avatarUrl for {} existing default characters.", updated.size());
+        }
+    }
+
+    private String buildAvatarUrl(String characterId) {
+        return avatarBaseUrl + "/" + characterId + ".png";
+    }
+
+    private static String normalizeBaseUrl(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return DEFAULT_AVATAR_BASE_URL;
+        }
+        String trimmed = baseUrl.trim();
+        return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
     }
 }
