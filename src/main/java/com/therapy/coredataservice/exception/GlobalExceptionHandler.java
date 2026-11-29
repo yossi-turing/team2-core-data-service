@@ -38,6 +38,11 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.BAD_REQUEST, ex.getMessage(), request.getRequestURI());
     }
 
+    @ExceptionHandler(ExternalServiceException.class)
+    public ResponseEntity<ApiErrorResponse> handleExternalService(ExternalServiceException ex, HttpServletRequest request) {
+        return buildError(HttpStatus.BAD_GATEWAY, ex.getMessage(), request.getRequestURI());
+    }
+
     private ResponseEntity<ApiErrorResponse> buildError(HttpStatus status, String message, String path) {
         ApiErrorResponse body = new ApiErrorResponse(
                 Instant.now(),
