@@ -11,6 +11,7 @@ import com.therapy.coredataservice.entity.SessionStatus;
 import com.therapy.coredataservice.entity.SpeakerType;
 import com.therapy.coredataservice.entity.TherapySession;
 import com.therapy.coredataservice.entity.TranscriptEntry;
+import com.therapy.coredataservice.exception.ConflictException;
 import com.therapy.coredataservice.exception.ResourceNotFoundException;
 import com.therapy.coredataservice.repository.CharacterRepository;
 import com.therapy.coredataservice.repository.PatientRepository;
@@ -270,21 +271,79 @@ class InternalSessionServiceTest {
     }
 
     @Test
-    void completeSessionShouldRejectAlreadyCompletedSession() {
+    void completeSessionRetryWithIdenticalPayloadShouldReturnAckWithoutSaving() {
+        SessionCompleteRequestDto request = sampleCompleteRequest("בניתי חללית חדשה מלגו.");
         session.setStatus(SessionStatus.COMPLETED);
+        session.setTranscriptArchived(true);
+        session.setTranscriptPayloadHash(InternalSessionService.computePayloadHash(request));
+        session.setTranscript(List.of(new TranscriptEntry(), new TranscriptEntry()));
         when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
 
-        SessionCompleteRequestDto request = new SessionCompleteRequestDto(
+        SessionCompleteResponseDto response = internalSessionService.completeSession(sessionId, request);
+
+        assertThat(response.sessionId()).isEqualTo(sessionId);
+        assertThat(response.status()).isEqualTo(SessionStatus.COMPLETED);
+        assertThat(response.savedTranscriptCount()).isEqualTo(2);
+        verify(therapySessionRepository, never()).save(any());
+    }
+
+    @Test
+    void completeSessionRetryWithDifferentPayloadShouldThrowConflict() {
+        session.setStatus(SessionStatus.COMPLETED);
+        session.setTranscriptArchived(true);
+        session.setTranscriptPayloadHash(
+                InternalSessionService.computePayloadHash(sampleCompleteRequest("בניתי חללית חדשה מלגו.")));
+        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+
+        SessionCompleteRequestDto changed = sampleCompleteRequest("תוכן אחר לגמרי");
+
+        assertThatThrownBy(() -> internalSessionService.completeSession(sessionId, changed))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("already archived");
+        verify(therapySessionRepository, never()).save(any());
+    }
+
+    @Test
+    void completeSessionShouldArchiveWhenCompletedViaEndButTranscriptNotArchived() {
+        session.setStatus(SessionStatus.COMPLETED);
+        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.save(any(TherapySession.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SessionCompleteResponseDto response =
+                internalSessionService.completeSession(sessionId, sampleCompleteRequest("בניתי חללית חדשה מלגו."));
+
+        assertThat(response.status()).isEqualTo(SessionStatus.COMPLETED);
+        assertThat(response.savedTranscriptCount()).isEqualTo(2);
+        assertThat(session.isTranscriptArchived()).isTrue();
+        assertThat(session.getTranscriptPayloadHash()).hasSize(64);
+    }
+
+    @Test
+    void computePayloadHashShouldIgnoreTranscriptOrderButDetectContentChanges() {
+        SessionCompleteRequestDto original = sampleCompleteRequest("בניתי חללית חדשה מלגו.");
+        SessionCompleteRequestDto reordered = new SessionCompleteRequestDto(
+                original.startedAt(), original.endedAt(), original.durationSeconds(), original.aiSummary(),
+                List.of(original.transcript().get(1), original.transcript().get(0)));
+
+        assertThat(InternalSessionService.computePayloadHash(reordered))
+                .isEqualTo(InternalSessionService.computePayloadHash(original));
+        assertThat(InternalSessionService.computePayloadHash(sampleCompleteRequest("שונה")))
+                .isNotEqualTo(InternalSessionService.computePayloadHash(original));
+    }
+
+    private static SessionCompleteRequestDto sampleCompleteRequest(String childLine) {
+        return new SessionCompleteRequestDto(
                 Instant.parse("2026-11-10T16:00:00Z"),
                 Instant.parse("2026-11-10T16:20:00Z"),
                 1200L,
                 null,
-                List.of()
+                List.of(
+                        new TranscriptEntryItemDto(1, Instant.parse("2026-11-10T16:00:05Z"),
+                                SpeakerType.CHARACTER, "היי נועם!", "שמח", "WAVE_HELLO"),
+                        new TranscriptEntryItemDto(2, Instant.parse("2026-11-10T16:00:19Z"),
+                                SpeakerType.CHILD, childLine, null, null)
+                )
         );
-
-        assertThatThrownBy(() -> internalSessionService.completeSession(sessionId, request))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("already completed");
     }
 
     @Test

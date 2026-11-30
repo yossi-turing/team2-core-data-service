@@ -76,6 +76,17 @@ public class TherapySession {
     @Convert(converter = CryptoAttributeConverter.class)
     private String aiSummary;
 
+    /**
+     * Contract 5.2 idempotency: true once POST /complete archived the transcript.
+     * Kept separate from "transcript is empty" so a retry is detected explicitly.
+     */
+    @Column(name = "transcript_archived", nullable = false, columnDefinition = "boolean default false")
+    private boolean transcriptArchived = false;
+
+    /** SHA-256 (hex) of the archived /complete payload, used to tell an identical retry from a conflicting one. */
+    @Column(name = "transcript_payload_hash", length = 64)
+    private String transcriptPayloadHash;
+
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @JoinColumn(name = "session_id", nullable = false)
     @OrderBy("sequenceNumber ASC")
@@ -183,6 +194,22 @@ public class TherapySession {
 
     public void setAiSummary(String aiSummary) {
         this.aiSummary = aiSummary;
+    }
+
+    public boolean isTranscriptArchived() {
+        return transcriptArchived;
+    }
+
+    public void setTranscriptArchived(boolean transcriptArchived) {
+        this.transcriptArchived = transcriptArchived;
+    }
+
+    public String getTranscriptPayloadHash() {
+        return transcriptPayloadHash;
+    }
+
+    public void setTranscriptPayloadHash(String transcriptPayloadHash) {
+        this.transcriptPayloadHash = transcriptPayloadHash;
     }
 
     public List<TranscriptEntry> getTranscript() {

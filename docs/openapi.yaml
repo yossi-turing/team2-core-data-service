@@ -39,6 +39,22 @@ components:
         therapist:
           $ref: '#/components/schemas/TherapistProfileDto'
 
+    RegisterRequest:
+      type: object
+      required: [email, password, fullName]
+      properties:
+        email: { type: string, format: email, example: "therapist@clinic.co.il" }
+        password: { type: string, minLength: 8, maxLength: 72, example: "Password123!" }
+        fullName: { type: string, example: "ד\"ר רונית לוי" }
+        specialty: { type: string, nullable: true, example: "חרדה חברתית וקשיי ויסות" }
+
+    TherapistUpdateRequest:
+      type: object
+      required: [fullName]
+      properties:
+        fullName: { type: string, example: "ד\"ר רונית לוי" }
+        specialty: { type: string, nullable: true, example: "חרדה חברתית וקשיי ויסות" }
+
     TherapistProfileDto:
       type: object
       properties:
@@ -63,6 +79,14 @@ components:
           type: array
           items: { type: string }
           example: ["char_astro", "char_rex"]
+
+    PatientSummaryDto:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        displayAlias: { type: string, example: "נועם" }
+        age: { type: integer, example: 8 }
+        lastSessionDate: { type: string, format: date-time, nullable: true }
 
     AnimationTriggerDto:
       type: object
@@ -161,7 +185,7 @@ components:
             availableAnimations:
               type: array
               items:
-                $ref: '#/components/schemas/AnimationTriggerDto'
+                $ref: '#/components/schemas/AnimationContextDto'
         patientContext:
           type: object
           properties:
@@ -177,6 +201,13 @@ components:
             focusTopics: { type: string }
             sensitiveBoundaries: { type: string }
 
+    AnimationContextDto:
+      type: object
+      description: "Animation trigger as sent to the AI engine (no displayName)."
+      properties:
+        animationTriggerId: { type: string, example: "WAVE_HELLO" }
+        aiUsageDescription: { type: string, example: "השתמש בתחילת שיחה או בפרידה מהילד" }
+
     SessionCompleteRequestDto:
       type: object
       required: [startedAt, endedAt, durationSeconds, transcript]
@@ -190,7 +221,75 @@ components:
           items:
             $ref: '#/components/schemas/TranscriptEntryDto'
 
+    SessionCompleteResponseDto:
+      type: object
+      properties:
+        sessionId: { type: string, format: uuid }
+        status: { type: string, enum: [CREATED, ACTIVE, COMPLETED], example: "COMPLETED" }
+        savedTranscriptCount: { type: integer, example: 3 }
+
+    ApiErrorResponse:
+      type: object
+      description: "Unified error format for every 4xx response (AGENTS.md section 4)."
+      properties:
+        timestamp: { type: string, format: date-time }
+        status: { type: integer, example: 400 }
+        error: { type: string, example: "Bad Request" }
+        message: { type: string }
+        path: { type: string, example: "/api/v1/patients" }
+
+  responses:
+    BadRequest:
+      description: Validation error or invalid state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+    Unauthorized:
+      description: Missing / invalid JWT (Contract 1) or missing / invalid X-Internal-Service-Key (Contract 5)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+    Forbidden:
+      description: Resource belongs to another therapist (tenant isolation)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+    Conflict:
+      description: Conflict with the current resource state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+
 paths:
+  /api/v1/auth/register:
+    post:
+      tags: ["Contract 1: Auth & Therapist (Team 1)"]
+      summary: Register a new therapist account and return JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Therapist registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: Email already registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+
   /api/v1/auth/login:
     post:
       tags: ["Contract 1: Auth & Therapist (Team 1)"]
@@ -208,6 +307,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /api/v1/therapists/me:
     get:
@@ -221,6 +322,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TherapistProfileDto'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      tags: ["Contract 1: Auth & Therapist (Team 1)"]
+      summary: Update current authenticated therapist profile
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TherapistUpdateRequest'
+      responses:
+        '200':
+          description: Updated therapist profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TherapistProfileDto'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /api/v1/patients:
     get:
@@ -229,13 +350,14 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         '200':
-          description: List of patients
+          description: List of patients (summary view)
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/PatientDto'
+                  $ref: '#/components/schemas/PatientSummaryDto'
+        '401': { $ref: '#/components/responses/Unauthorized' }
     post:
       tags: ["Contract 1: Patients CRUD (Team 1)"]
       summary: Create a new encrypted patient record
@@ -249,29 +371,37 @@ paths:
       responses:
         '201':
           description: Patient created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientDto'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /api/v1/patients/{patientId}:
+    parameters:
+      - name: patientId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
     get:
       tags: ["Contract 1: Patients CRUD (Team 1)"]
       summary: Get full patient card by ID
       security: [{ bearerAuth: [] }]
-      parameters:
-        - name: patientId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Full patient card
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientDto'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     put:
       tags: ["Contract 1: Patients CRUD (Team 1)"]
       summary: Update patient card and ongoing therapist notes
       security: [{ bearerAuth: [] }]
-      parameters:
-        - name: patientId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
       requestBody:
         required: true
         content:
@@ -281,6 +411,14 @@ paths:
       responses:
         '200':
           description: Updated patient card
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientDto'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/characters:
     get:
@@ -296,6 +434,27 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/CharacterDto'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/characters/{characterId}:
+    get:
+      tags: ["Contract 1: Character Catalog (Team 1)"]
+      summary: Get a single 3D character and its predefined animation triggers by ID
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: characterId
+          in: path
+          required: true
+          schema: { type: string, example: "char_astro" }
+      responses:
+        '200':
+          description: Character with its animation bank
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterDto'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/sessions:
     post:
@@ -310,11 +469,15 @@ paths:
               $ref: '#/components/schemas/SessionCreateRequestDto'
       responses:
         '201':
-          description: Session created
+          description: Session created (status CREATED)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionResponseDto'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/patients/{patientId}/sessions:
     get:
@@ -329,6 +492,15 @@ paths:
       responses:
         '200':
           description: Chronological list of sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessionResponseDto'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/sessions/{sessionId}:
     get:
@@ -347,6 +519,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionResponseDto'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/sessions/{sessionId}/notes:
     patch:
@@ -369,11 +544,24 @@ paths:
       responses:
         '200':
           description: Notes updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponseDto'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/sessions/{sessionId}/steering:
     post:
       tags: ["Contract 1: Therapy Sessions (Team 1)"]
-      summary: Send live steering instruction from therapist to character (forwarded immediately to Team 3 AI Engine)
+      summary: "[PLANNED – not implemented yet] Send live steering instruction from therapist to character"
+      description: |
+        **Status: planned, not yet implemented in the server (returns 404 until implemented).**
+        Contract per TEAM2_SPEC.md: Team 2 verifies therapist ownership, records the instruction and forwards it
+        immediately to Team 3 (`POST {AI_SERVICE_BASE_URL}/internal/api/v1/sessions/{sessionId}/steering`).
+      x-implementation-status: planned
       security: [{ bearerAuth: [] }]
       parameters:
         - name: sessionId
@@ -393,11 +581,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionSteeringResponseDto'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/sessions/{sessionId}/end:
     post:
       tags: ["Contract 1: Therapy Sessions (Team 1)"]
-      summary: End an active session initiated by the therapist (sets status to COMPLETED and notifies Team 3 / AI Engine)
+      summary: "[PLANNED – not implemented yet] End an active session initiated by the therapist"
+      description: |
+        **Status: planned, not yet implemented in the server (returns 404 until implemented).**
+        Contract per TEAM2_SPEC.md: verifies ownership, sets status to COMPLETED (endedAt, durationSeconds) and
+        notifies Team 3 / Team 5. The transcript is archived afterwards via `POST /internal/api/v1/sessions/{sessionId}/complete`.
+      x-implementation-status: planned
       security: [{ bearerAuth: [] }]
       parameters:
         - name: sessionId
@@ -411,11 +607,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionResponseDto'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /internal/api/v1/sessions/{sessionId}/context:
     get:
       tags: ["Contract 5: Internal AI & Orchestrator API (Teams 3 & 5)"]
       summary: Fetch anonymized session context, character personality, and animation triggers at session start
+      description: Moves the session from CREATED to ACTIVE. Never returns personalDetails or therapistNotes (PII stripping).
       security: [{ internalServiceKey: [] }]
       parameters:
         - name: sessionId
@@ -429,11 +629,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionAiContextResponseDto'
+        '400':
+          description: Session is already COMPLETED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /internal/api/v1/sessions/{sessionId}/complete:
     post:
       tags: ["Contract 5: Internal AI & Orchestrator API (Teams 3 & 5)"]
       summary: Archive completed session duration and full word-for-word transcript
+      description: |
+        Idempotent (TEAM2_SPEC.md 5.2). The archived payload is identified by `transcriptArchived` + a SHA-256
+        `transcriptPayloadHash`:
+        - first call (or session already COMPLETED via `/end` but transcript not archived) → saves, `200 OK`;
+        - retry with the identical payload → `200 OK` (ACK) without duplicating rows;
+        - a different payload for an already archived session → `409 Conflict`.
       security: [{ internalServiceKey: [] }]
       parameters:
         - name: sessionId
@@ -449,5 +662,15 @@ paths:
       responses:
         '200':
           description: Session completed and transcript encrypted at rest (idempotent ACK when retried with identical payload)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionCompleteResponseDto'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: Conflict – transcript was already archived with different content
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiErrorResponse' }

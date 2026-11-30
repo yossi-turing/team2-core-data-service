@@ -1,128 +1,1288 @@
 {
   "info": {
     "name": "Team 2 – Core CRUD & Data Service (Contract 1 & Contract 5)",
-    "description": "Ready-to-use Postman Collection for Team 1 (React Back Office), Team 3 (AI Engine), and Team 5 (Real-Time Orchestrator).",
+    "description": "Ready-to-use Postman Collection for Team 1 (React Back Office), Team 3 (AI Engine) and Team 5 (Real-Time Orchestrator).\n\nRun the whole collection with the Collection Runner in order: it registers a fresh therapist, stores jwt_token / patientId / sessionId automatically and checks every response with tests (PII stripping, idempotent /complete retry 200, conflicting retry 409, 401 security checks).\n\nFolder 6 holds endpoints that are defined in docs/openapi.yaml but not implemented in the server yet.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8080" },
-    { "key": "jwt_token", "value": "PASTE_JWT_TOKEN_HERE" },
-    { "key": "internal_service_key", "value": "team2-internal-secret-key-dev" },
-    { "key": "patientId", "value": "c9f8e7d6-1234-4567-89ab-cdef01234567" },
-    { "key": "sessionId", "value": "77a1b2c3-4567-89ab-cdef-0123456789ab" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "internal_service_key",
+      "value": "team2-internal-secret-key-dev"
+    },
+    {
+      "key": "therapist_email",
+      "value": "therapist@clinic.co.il"
+    },
+    {
+      "key": "therapist_password",
+      "value": "Password123!"
+    },
+    {
+      "key": "jwt_token",
+      "value": ""
+    },
+    {
+      "key": "patientId",
+      "value": ""
+    },
+    {
+      "key": "sessionId",
+      "value": ""
+    }
   ],
   "item": [
     {
-      "name": "Contract 1 – Back Office API (For Team 1: React)",
+      "name": "0 – Auth & Therapist Profile (Team 1)",
       "item": [
         {
-          "name": "1.1 Therapist Login",
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/v1/auth/login",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"therapist@clinic.co.il\",\n  \"password\": \"Password123!\"\n}"
-            }
-          }
-        },
-        {
-          "name": "1.2 Create Patient Card",
+          "name": "0.1 Register Therapist",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
-            "url": "{{baseUrl}}/api/v1/patients",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"displayAlias\": \"נועם\",\n  \"personalDetails\": \"נועם כהן, כיתה ג', הופנה עקב קושי בהשתלבות חברתית\",\n  \"age\": 8,\n  \"emotionalBackground\": \"חרדה חברתית, נטייה להימנעות ממשחקים קבוצתיים בהפסקה\",\n  \"interestsAndSafeTopics\": \"חלל ואסטרונאוטים, לגו, כלבים\",\n  \"longTermGoals\": \"חיזוק תחושת המסוגלות החברתית ושיתוף רגשות תסכול\",\n  \"therapistNotes\": \"מגיב מצוין להומור עדין; נלחץ משאלות ישירות על ציונים.\",\n  \"preferredCharacterIds\": [\"char_astro\"]\n}"
+              "raw": "{\n  \"email\": \"{{therapist_email}}\",\n  \"password\": \"{{therapist_password}}\",\n  \"fullName\": \"ד\\\"ר רונית לוי\",\n  \"specialty\": \"חרדה חברתית וקשיי ויסות\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// כתובת ייחודית בכל ריצה כדי שאפשר יהיה להריץ את האוסף שוב ושוב בלי 409",
+                  "pm.collectionVariables.set(\"therapist_email\", `qa.${Date.now()}@clinic.co.il`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"JWT returned\", () => { pm.expect(b.accessToken).to.be.a(\"string\").and.not.empty; pm.expect(b.tokenType).to.eql(\"Bearer\"); });",
+                  "pm.test(\"Password hash is never exposed\", () => pm.expect(JSON.stringify(b)).to.not.include(\"passwordHash\"));",
+                  "pm.collectionVariables.set(\"jwt_token\", b.accessToken);"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "1.3 List Therapist Patients",
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{jwt_token}}" }],
-            "url": "{{baseUrl}}/api/v1/patients"
-          }
-        },
-        {
-          "name": "1.4 Get Character & Animation Catalog",
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{jwt_token}}" }],
-            "url": "{{baseUrl}}/api/v1/characters"
-          }
-        },
-        {
-          "name": "1.5 Create New Therapy Session",
+          "name": "0.2 Register Same Email Again (409)",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
-            "url": "{{baseUrl}}/api/v1/sessions",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"patientId\": \"{{patientId}}\",\n  \"characterId\": \"char_astro\",\n  \"sessionGoals\": \"לעודד את נועם לשתף חוויה אחת מההפסקה בבית הספר\",\n  \"focusTopics\": \"משחקים משותפים בהפסקה, איך מבקשים להצטרף למשחק\",\n  \"sensitiveBoundaries\": \"להימנע משאלות על אבא או על מעבר הדירה האחרון\"\n}"
+              "raw": "{\n  \"email\": \"{{therapist_email}}\",\n  \"password\": \"{{therapist_password}}\",\n  \"fullName\": \"כפילות\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Unified error format (timestamp/status/error/message/path)\", () => {",
+                  "    const b = pm.response.json();",
+                  "    [\"timestamp\", \"status\", \"error\", \"message\", \"path\"].forEach(k => pm.expect(b).to.have.property(k));",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "1.6 Get Session Details & Full Transcript",
+          "name": "0.3 Therapist Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{therapist_email}}\",\n  \"password\": \"{{therapist_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"JWT returned\", () => pm.expect(b.accessToken).to.be.a(\"string\").and.not.empty);",
+                  "pm.collectionVariables.set(\"jwt_token\", b.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "0.4 Get My Profile",
           "request": {
             "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{jwt_token}}" }],
-            "url": "{{baseUrl}}/api/v1/sessions/{{sessionId}}"
-          }
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/therapists/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "therapists",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Email matches\", () => pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get(\"therapist_email\")));"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "1.7 Update Therapist Session Notes",
+          "name": "0.5 Update My Profile",
           "request": {
-            "method": "PATCH",
+            "method": "PUT",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
             ],
-            "url": "{{baseUrl}}/api/v1/sessions/{{sessionId}}/notes",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/therapists/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "therapists",
+                "me"
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"therapistSessionNotes\": \"נועם שיתף פעולה יפה עם דמות האסטרונאוט והסכים לנסות לגשת לחבר בהפסקה מחר.\"\n}"
+              "raw": "{\n  \"fullName\": \"ד\\\"ר רונית לוי\",\n  \"specialty\": \"קשיי ויסות רגשי\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Specialty updated\", () => pm.expect(pm.response.json().specialty).to.eql(\"קשיי ויסות רגשי\"));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "Contract 5 – Internal AI & Orchestrator API (For Teams 3 & 5)",
+      "name": "1 – Contract 1: Patients & Character Catalog (Team 1)",
       "item": [
         {
-          "name": "5.1 Fetch Session Context (PII Stripped) at Session Start",
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "X-Internal-Service-Key", "value": "{{internal_service_key}}" }],
-            "url": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/context"
-          }
-        },
-        {
-          "name": "5.2 Complete Session & Save Full Transcript",
+          "name": "1.1 Create Patient Card",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "X-Internal-Service-Key", "value": "{{internal_service_key}}" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
             ],
-            "url": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/complete",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/patients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients"
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"startedAt\": \"2026-11-16T16:00:00Z\",\n  \"endedAt\": \"2026-11-16T16:20:30Z\",\n  \"durationSeconds\": 1230,\n  \"aiSummary\": null,\n  \"transcript\": [\n    {\n      \"sequenceNumber\": 1,\n      \"timestamp\": \"2026-11-16T16:00:05Z\",\n      \"speaker\": \"CHARACTER\",\n      \"content\": \"היי נועם! איזה כיף שנפגשנו היום! ראית איזה כוכב מעניין השבוע?\",\n      \"ttsDirectives\": \"שמח, נלהב\",\n      \"animationTriggerId\": \"WAVE_HELLO\"\n    },\n    {\n      \"sequenceNumber\": 2,\n      \"timestamp\": \"2026-11-16T16:00:19Z\",\n      \"speaker\": \"CHILD\",\n      \"content\": \"לא ראיתי כוכבים, אבל בניתי חללית חדשה מלגו.\",\n      \"ttsDirectives\": null,\n      \"animationTriggerId\": null\n    }\n  ]\n}"
+              "raw": "{\n  \"displayAlias\": \"נועם\",\n  \"personalDetails\": \"נועם כהן, כיתה ג', הופנה עקב קושי בהשתלבות חברתית\",\n  \"age\": 8,\n  \"emotionalBackground\": \"חרדה חברתית, נטייה להימנעות ממשחקים קבוצתיים בהפסקה\",\n  \"interestsAndSafeTopics\": \"חלל ואסטרונאוטים, לגו, כלבים\",\n  \"longTermGoals\": \"חיזוק תחושת המסוגלות החברתית ושיתוף רגשות תסכול\",\n  \"therapistNotes\": \"מגיב מצוין להומור עדין; נלחץ משאלות ישירות על ציונים.\",\n  \"preferredCharacterIds\": [\n    \"char_astro\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Patient id returned\", () => pm.expect(b.id).to.be.a(\"string\"));",
+                  "pm.test(\"Decrypted values returned to owner\", () => pm.expect(b.displayAlias).to.eql(\"נועם\"));",
+                  "pm.collectionVariables.set(\"patientId\", b.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 List Therapist Patients",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/patients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Contains created patient\", () => pm.expect(pm.response.json().map(p => p.id)).to.include(pm.collectionVariables.get(\"patientId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.3 Get Patient Card",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/patients/{{patientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "{{patientId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Full card incl. therapistNotes for the owner\", () => pm.expect(pm.response.json()).to.have.property(\"therapistNotes\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.4 Update Patient Card",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/patients/{{patientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "{{patientId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayAlias\": \"נועם\",\n  \"personalDetails\": \"נועם כהן, כיתה ג', הופנה עקב קושי בהשתלבות חברתית\",\n  \"age\": 8,\n  \"emotionalBackground\": \"חרדה חברתית, נטייה להימנעות ממשחקים קבוצתיים בהפסקה\",\n  \"interestsAndSafeTopics\": \"חלל ואסטרונאוטים, לגו, כלבים\",\n  \"longTermGoals\": \"חיזוק תחושת המסוגלות החברתית ושיתוף רגשות תסכול\",\n  \"therapistNotes\": \"עדכון: נועם התחיל לשתף יותר בהפסקות.\",\n  \"preferredCharacterIds\": [\n    \"char_astro\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Notes updated\", () => pm.expect(pm.response.json().therapistNotes).to.include(\"עדכון\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.5 Get Character & Animation Catalog (incl. avatarUrl)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/characters",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "characters"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json();",
+                  "pm.test(\"Catalog not empty\", () => pm.expect(list).to.be.an(\"array\").that.is.not.empty);",
+                  "pm.test(\"Every character exposes avatarUrl and availableAnimations\", () => list.forEach(c => {",
+                  "    pm.expect(c).to.have.property(\"avatarUrl\");",
+                  "    pm.expect(c.availableAnimations).to.be.an(\"array\");",
+                  "}));",
+                  "pm.test(\"char_astro exists\", () => pm.expect(list.map(c => c.id)).to.include(\"char_astro\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.6 Get Single Character",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/characters/char_astro",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "characters",
+                "char_astro"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Correct character\", () => pm.expect(pm.response.json().id).to.eql(\"char_astro\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 – Contract 1: Open Session (Team 1)",
+      "item": [
+        {
+          "name": "2.1 Create New Therapy Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sessions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"{{patientId}}\",\n  \"characterId\": \"char_astro\",\n  \"sessionGoals\": \"לעודד את נועם לשתף חוויה אחת מההפסקה בבית הספר\",\n  \"focusTopics\": \"משחקים משותפים בהפסקה, איך מבקשים להצטרף למשחק\",\n  \"sensitiveBoundaries\": \"להימנע משאלות על אבא או על מעבר הדירה האחרון\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Status CREATED\", () => pm.expect(b.status).to.eql(\"CREATED\"));",
+                  "pm.collectionVariables.set(\"sessionId\", b.id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 – Contract 5: Internal AI & Orchestrator API (Teams 3 & 5)",
+      "item": [
+        {
+          "name": "3.1 Fetch Session Context (PII Stripped)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Service-Key",
+                "value": "{{internal_service_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/context",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "context"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Session moved to ACTIVE\", () => pm.expect(b.status).to.eql(\"ACTIVE\"));",
+                  "pm.test(\"No PII sent to AI (personalDetails / therapistNotes)\", () => {",
+                  "    const raw = pm.response.text();",
+                  "    pm.expect(raw).to.not.include(\"personalDetails\");",
+                  "    pm.expect(raw).to.not.include(\"therapistNotes\");",
+                  "});",
+                  "pm.test(\"Character + animations present\", () => pm.expect(b.character.availableAnimations).to.be.an(\"array\").that.is.not.empty);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 Complete Session & Save Full Transcript",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Internal-Service-Key",
+                "value": "{{internal_service_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "complete"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startedAt\": \"2026-11-16T16:00:00Z\",\n  \"endedAt\": \"2026-11-16T16:20:30Z\",\n  \"durationSeconds\": 1230,\n  \"aiSummary\": null,\n  \"transcript\": [\n    {\n      \"sequenceNumber\": 1,\n      \"timestamp\": \"2026-11-16T16:00:05Z\",\n      \"speaker\": \"CHARACTER\",\n      \"content\": \"היי נועם! איזה כיף שנפגשנו היום! ראית איזה כוכב מעניין השבוע?\",\n      \"ttsDirectives\": \"שמח, נלהב\",\n      \"animationTriggerId\": \"WAVE_HELLO\"\n    },\n    {\n      \"sequenceNumber\": 2,\n      \"timestamp\": \"2026-11-16T16:00:19Z\",\n      \"speaker\": \"CHILD\",\n      \"content\": \"לא ראיתי כוכבים, אבל בניתי חללית חדשה מלגו.\",\n      \"ttsDirectives\": null,\n      \"animationTriggerId\": null\n    },\n    {\n      \"sequenceNumber\": 3,\n      \"timestamp\": \"2026-11-16T16:00:25Z\",\n      \"speaker\": \"THERAPIST_STEERING\",\n      \"content\": \"תחמיא לו על החללית ואז תשאל אם הוא סיפר עליה למישהו מהכיתה בהפסקה\",\n      \"ttsDirectives\": null,\n      \"animationTriggerId\": null\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"COMPLETED with 3 saved lines\", () => { pm.expect(b.status).to.eql(\"COMPLETED\"); pm.expect(b.savedTranscriptCount).to.eql(3); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 Complete – Retry With Identical Payload (200 ACK)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Internal-Service-Key",
+                "value": "{{internal_service_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "complete"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startedAt\": \"2026-11-16T16:00:00Z\",\n  \"endedAt\": \"2026-11-16T16:20:30Z\",\n  \"durationSeconds\": 1230,\n  \"aiSummary\": null,\n  \"transcript\": [\n    {\n      \"sequenceNumber\": 1,\n      \"timestamp\": \"2026-11-16T16:00:05Z\",\n      \"speaker\": \"CHARACTER\",\n      \"content\": \"היי נועם! איזה כיף שנפגשנו היום! ראית איזה כוכב מעניין השבוע?\",\n      \"ttsDirectives\": \"שמח, נלהב\",\n      \"animationTriggerId\": \"WAVE_HELLO\"\n    },\n    {\n      \"sequenceNumber\": 2,\n      \"timestamp\": \"2026-11-16T16:00:19Z\",\n      \"speaker\": \"CHILD\",\n      \"content\": \"לא ראיתי כוכבים, אבל בניתי חללית חדשה מלגו.\",\n      \"ttsDirectives\": null,\n      \"animationTriggerId\": null\n    },\n    {\n      \"sequenceNumber\": 3,\n      \"timestamp\": \"2026-11-16T16:00:25Z\",\n      \"speaker\": \"THERAPIST_STEERING\",\n      \"content\": \"תחמיא לו על החללית ואז תשאל אם הוא סיפר עליה למישהו מהכיתה בהפסקה\",\n      \"ttsDirectives\": null,\n      \"animationTriggerId\": null\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Idempotency: same payload as 3.2 → 200 OK without duplicating transcript rows."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 – idempotent ACK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Still 3 lines (no duplication)\", () => pm.expect(pm.response.json().savedTranscriptCount).to.eql(3));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.4 Complete – Different Transcript (409 Conflict)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Internal-Service-Key",
+                "value": "{{internal_service_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "complete"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startedAt\": \"2026-11-16T16:00:00Z\",\n  \"endedAt\": \"2026-11-16T16:20:30Z\",\n  \"durationSeconds\": 1230,\n  \"aiSummary\": null,\n  \"transcript\": [\n    {\n      \"sequenceNumber\": 1,\n      \"timestamp\": \"2026-11-16T16:00:05Z\",\n      \"speaker\": \"CHARACTER\",\n      \"content\": \"היי נועם! איזה כיף שנפגשנו היום! ראית איזה כוכב מעניין השבוע?\",\n      \"ttsDirectives\": \"שמח, נלהב\",\n      \"animationTriggerId\": \"WAVE_HELLO\"\n    },\n    {\n      \"sequenceNumber\": 2,\n      \"timestamp\": \"2026-11-16T16:00:19Z\",\n      \"speaker\": \"CHILD\",\n      \"content\": \"תוכן שונה – אמור להיחסם עם 409\",\n      \"ttsDirectives\": null,\n      \"animationTriggerId\": null\n    },\n    {\n      \"sequenceNumber\": 3,\n      \"timestamp\": \"2026-11-16T16:00:25Z\",\n      \"speaker\": \"THERAPIST_STEERING\",\n      \"content\": \"תחמיא לו על החללית ואז תשאל אם הוא סיפר עליה למישהו מהכיתה בהפסקה\",\n      \"ttsDirectives\": null,\n      \"animationTriggerId\": null\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Different content for an already archived session → 409 Conflict."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Unified error format (timestamp/status/error/message/path)\", () => {",
+                  "    const b = pm.response.json();",
+                  "    [\"timestamp\", \"status\", \"error\", \"message\", \"path\"].forEach(k => pm.expect(b).to.have.property(k));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4 – Contract 1: Session History & Notes After Completion (Team 1)",
+      "item": [
+        {
+          "name": "4.1 Get Session Details & Full Transcript",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sessions/{{sessionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"COMPLETED with original 3-line transcript\", () => {",
+                  "    pm.expect(b.status).to.eql(\"COMPLETED\");",
+                  "    pm.expect(b.transcript).to.have.lengthOf(3);",
+                  "    pm.expect(b.transcript[1].content).to.not.include(\"409\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.2 Patient Session History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/patients/{{patientId}}/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "{{patientId}}",
+                "sessions"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Contains the session\", () => pm.expect(pm.response.json().map(s => s.id)).to.include(pm.collectionVariables.get(\"sessionId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.3 Update Therapist Session Notes",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sessions/{{sessionId}}/notes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "notes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"therapistSessionNotes\": \"נועם שיתף פעולה יפה עם דמות האסטרונאוט והסכים לנסות לגשת לחבר בהפסקה מחר.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Notes saved\", () => pm.expect(pm.response.json().therapistSessionNotes).to.include(\"נועם\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.4 Context After Completion (400)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Service-Key",
+                "value": "{{internal_service_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/context",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "context"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Unified error format (timestamp/status/error/message/path)\", () => {",
+                  "    const b = pm.response.json();",
+                  "    [\"timestamp\", \"status\", \"error\", \"message\", \"path\"].forEach(k => pm.expect(b).to.have.property(k));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5 – Security & Error Checks",
+      "item": [
+        {
+          "name": "5.1 Therapist API Without JWT (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/patients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Unified error format (timestamp/status/error/message/path)\", () => {",
+                  "    const b = pm.response.json();",
+                  "    [\"timestamp\", \"status\", \"error\", \"message\", \"path\"].forEach(k => pm.expect(b).to.have.property(k));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.2 Therapist API With Invalid JWT (401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer invalid.jwt.token"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/patients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.3 Internal API Without Service Key (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/context",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "context"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Unified error format (timestamp/status/error/message/path)\", () => {",
+                  "    const b = pm.response.json();",
+                  "    [\"timestamp\", \"status\", \"error\", \"message\", \"path\"].forEach(k => pm.expect(b).to.have.property(k));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.4 Internal API With Wrong Service Key (401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Service-Key",
+                "value": "wrong-key"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/context",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "context"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.5 Internal API With Therapist JWT Only (401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/internal/api/v1/sessions/{{sessionId}}/context",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "context"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.6 Unknown Patient (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/patients/00000000-0000-0000-0000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Unified error format (timestamp/status/error/message/path)\", () => {",
+                  "    const b = pm.response.json();",
+                  "    [\"timestamp\", \"status\", \"error\", \"message\", \"path\"].forEach(k => pm.expect(b).to.have.property(k));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6 – Planned (defined in openapi.yaml, not implemented yet)",
+      "item": [
+        {
+          "name": "6.1 Live Steering Instruction",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sessions/{{sessionId}}/steering",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "steering"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"instruction\": \"תעודד את נועם לשתף איך הוא הרגיש בהפסקה\",\n  \"desiredTone\": \"חם, מרגיע\",\n  \"suggestedAnimationTriggerId\": \"EMPATHIC_NOD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "PLANNED – contract defined in openapi.yaml / TEAM2_SPEC.md, not implemented in the server yet."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// הנתיב מוגדר ב-openapi.yaml אך עדיין לא ממומש בשרת: 404 צפוי עד המימוש",
+                  "pm.test(\"200 when implemented / 404 while still planned\", () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));",
+                  "if (pm.response.code === 404) console.warn(`${pm.info.requestName}: endpoint not implemented yet`);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.2 End Session (Therapist Initiated)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sessions/{{sessionId}}/end",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sessions",
+                "{{sessionId}}",
+                "end"
+              ]
+            },
+            "description": "PLANNED – contract defined in openapi.yaml / TEAM2_SPEC.md, not implemented in the server yet."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// הנתיב מוגדר ב-openapi.yaml אך עדיין לא ממומש בשרת: 404 צפוי עד המימוש",
+                  "pm.test(\"200 when implemented / 404 while still planned\", () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));",
+                  "if (pm.response.code === 404) console.warn(`${pm.info.requestName}: endpoint not implemented yet`);"
+                ]
+              }
+            }
+          ]
         }
       ]
     }
