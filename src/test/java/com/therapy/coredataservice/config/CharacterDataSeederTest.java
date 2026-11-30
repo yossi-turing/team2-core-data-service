@@ -70,9 +70,16 @@ class CharacterDataSeederTest {
         assertThat(astro.getPersonalityProfilePrompt()).isNotBlank();
         assertThat(astro.getVoiceConfigId()).isEqualTo("voice_astro_he_01");
         assertThat(astro.getUnityModelAssetId()).isEqualTo("Astro3DModel");
+        assertThat(astro.getAvatarUrl()).isEqualTo("https://cdn.example.com/characters/char_astro.png");
         assertThat(astro.getAvailableAnimations())
                 .extracting(AnimationTrigger::getAnimationTriggerId)
                 .containsExactlyInAnyOrderElementsOf(EXPECTED_ANIMATION_IDS);
+
+        CharacterEntity rex = characterRepository.findById("char_rex").orElseThrow();
+        assertThat(rex.getAvatarUrl()).isEqualTo("https://cdn.example.com/characters/char_rex.png");
+
+        CharacterEntity leo = characterRepository.findById("char_leo").orElseThrow();
+        assertThat(leo.getAvatarUrl()).isEqualTo("https://cdn.example.com/characters/char_leo.png");
     }
 
     @Test
@@ -88,6 +95,29 @@ class CharacterDataSeederTest {
     }
 
     @Test
+    void shouldBackfillMissingAvatarUrlWithoutOverwritingCustomAvatarUrl() {
+        CharacterEntity astro = characterRepository.findById("char_astro").orElseThrow();
+        astro.setAvatarUrl(null);
+        CharacterEntity rex = characterRepository.findById("char_rex").orElseThrow();
+        String originalRexAvatar = rex.getAvatarUrl();
+        rex.setAvatarUrl("https://custom.cdn.example.com/rex-v2.png");
+        characterRepository.saveAll(List.of(astro, rex));
+
+        try {
+            characterDataSeeder.run();
+
+            assertThat(characterRepository.findById("char_astro").orElseThrow().getAvatarUrl())
+                    .isEqualTo("https://cdn.example.com/characters/char_astro.png");
+            assertThat(characterRepository.findById("char_rex").orElseThrow().getAvatarUrl())
+                    .isEqualTo("https://custom.cdn.example.com/rex-v2.png");
+        } finally {
+            CharacterEntity resetRex = characterRepository.findById("char_rex").orElseThrow();
+            resetRex.setAvatarUrl(originalRexAvatar);
+            characterRepository.save(resetRex);
+        }
+    }
+
+    @Test
     void shouldSeedCharactersWhenAnimationsAlreadyExistInDb() {
         characterRepository.deleteAll();
         assertThat(characterRepository.count()).isZero();
@@ -98,6 +128,7 @@ class CharacterDataSeederTest {
         assertThat(characterRepository.count()).isEqualTo(3);
         assertThat(animationTriggerRepository.count()).isEqualTo(EXPECTED_ANIMATION_IDS.size());
         CharacterEntity astro = characterRepository.findById("char_astro").orElseThrow();
+        assertThat(astro.getAvatarUrl()).isEqualTo("https://cdn.example.com/characters/char_astro.png");
         assertThat(astro.getAvailableAnimations()).hasSize(EXPECTED_ANIMATION_IDS.size());
     }
 }

@@ -37,7 +37,7 @@ public class CharacterEntity {
     @Column(name = "unity_model_asset_id", nullable = false, length = 100)
     private String unityModelAssetId;
 
-    @Column(name = "avatar_url")
+    @Column(name = "avatar_url", length = 512)
     private String avatarUrl;
 
     @ManyToMany(fetch = FetchType.EAGER, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
@@ -60,12 +60,26 @@ public class CharacterEntity {
             String unityModelAssetId,
             List<AnimationTrigger> availableAnimations
     ) {
+        this(id, name, description, personalityProfilePrompt, voiceConfigId, unityModelAssetId, null, availableAnimations);
+    }
+
+    public CharacterEntity(
+            String id,
+            String name,
+            String description,
+            String personalityProfilePrompt,
+            String voiceConfigId,
+            String unityModelAssetId,
+            String avatarUrl,
+            List<AnimationTrigger> availableAnimations
+    ) {
         this.id = id;
         this.name = name;
         this.description = description;
         this.personalityProfilePrompt = personalityProfilePrompt;
         this.voiceConfigId = voiceConfigId;
         this.unityModelAssetId = unityModelAssetId;
+        this.avatarUrl = avatarUrl;
         this.availableAnimations = availableAnimations == null
                 ? new ArrayList<>()
                 : new ArrayList<>(availableAnimations);
