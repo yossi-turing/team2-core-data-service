@@ -37,6 +37,12 @@ app:
     jwt-secret: ${JWT_SECRET:dGVhbTItc2VjcmV0LWtleS1mb3Itand0LXNpZ25pbmctbXVzdC1iZS1hdC1sZWFzdC0yNTYtYml0cw==}
     jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
     internal-service-key: ${INTERNAL_SERVICE_API_KEY:team2-internal-secret-key-dev}
+  integrations:
+    team3:
+      base-url: ${AI_SERVICE_BASE_URL:}
+      internal-api-key: ${TEAM3_INTERNAL_API_KEY:}
+      connect-timeout-ms: ${TEAM3_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${TEAM3_READ_TIMEOUT_MS:10000}
 
 management:
   endpoints:

@@ -3,6 +3,8 @@ package com.therapy.coredataservice.controller;
 import com.therapy.coredataservice.dto.session.SessionCreateRequestDto;
 import com.therapy.coredataservice.dto.session.SessionNotesPatchDto;
 import com.therapy.coredataservice.dto.session.SessionResponseDto;
+import com.therapy.coredataservice.dto.session.SessionSteeringRequestDto;
+import com.therapy.coredataservice.dto.session.SessionSteeringResponseDto;
 import com.therapy.coredataservice.service.SessionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -58,5 +60,20 @@ public class SessionController {
             @Valid @RequestBody SessionNotesPatchDto request
     ) {
         return ResponseEntity.ok(sessionService.updateSessionNotes(sessionId, request));
+    }
+
+    @PostMapping("/sessions/{sessionId}/steering")
+    @Operation(summary = "Send live steering instruction from therapist to character (forwarded immediately to Team 3 AI Engine)")
+    public ResponseEntity<SessionSteeringResponseDto> sendLiveSteering(
+            @PathVariable UUID sessionId,
+            @Valid @RequestBody SessionSteeringRequestDto request
+    ) {
+        return ResponseEntity.ok(sessionService.sendLiveSteering(sessionId, request));
+    }
+
+    @PostMapping("/sessions/{sessionId}/end")
+    @Operation(summary = "End an active session initiated by the therapist (sets status to COMPLETED and notifies Team 3 AI Engine)")
+    public ResponseEntity<SessionResponseDto> endSession(@PathVariable UUID sessionId) {
+        return ResponseEntity.ok(sessionService.endSession(sessionId));
     }
 }

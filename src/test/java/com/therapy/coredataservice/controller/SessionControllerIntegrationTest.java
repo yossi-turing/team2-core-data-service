@@ -2,21 +2,27 @@ package com.therapy.coredataservice.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.therapy.coredataservice.dto.internal.Team3EndSessionRequestDto;
+import com.therapy.coredataservice.dto.internal.Team3SteeringRequestDto;
 import com.therapy.coredataservice.entity.AuditLog;
 import com.therapy.coredataservice.entity.Patient;
 import com.therapy.coredataservice.entity.SessionStatus;
 import com.therapy.coredataservice.entity.TherapySession;
+import com.therapy.coredataservice.exception.ExternalServiceException;
 import com.therapy.coredataservice.repository.AuditLogRepository;
 import com.therapy.coredataservice.repository.PatientRepository;
 import com.therapy.coredataservice.repository.TherapistRepository;
 import com.therapy.coredataservice.repository.TherapySessionRepository;
 import com.therapy.coredataservice.security.InternalApiKeyFilter;
 import com.therapy.coredataservice.service.SessionService;
+import com.therapy.coredataservice.service.Team3AiClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
@@ -29,6 +35,11 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -68,6 +79,9 @@ class SessionControllerIntegrationTest {
     @Autowired
     private AuditLogRepository auditLogRepository;
 
+    @MockBean
+    private Team3AiClient team3AiClient;
+
     private UUID therapistAId;
     private String tokenA;
     private Patient patientA;
@@ -78,6 +92,7 @@ class SessionControllerIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        reset(team3AiClient);
         auditLogRepository.deleteAll();
         therapySessionRepository.deleteAll();
         patientRepository.deleteAll();
@@ -372,6 +387,143 @@ class SessionControllerIntegrationTest {
                         .content(json("{}")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void liveSteeringAndEndSessionEndpointsForwardToTeam3AndEnforceContractAndTenantIsolation() throws Exception {
+        TherapySession activeSession = new TherapySession();
+        activeSession.setPatientId(patientA.getId());
+        activeSession.setTherapistId(therapistAId);
+        activeSession.setCharacterId("char_astro");
+        activeSession.setStatus(SessionStatus.ACTIVE);
+        activeSession.setSessionGoals("עידוד שיתוף רגשות");
+        activeSession.setStartedAt(Instant.now().minusSeconds(600));
+        activeSession = therapySessionRepository.save(activeSession);
+        UUID sessionId = activeSession.getId();
+
+        // 1. Live steering requires therapist JWT -> 401 without auth or with internal key
+        String steeringPayload = """
+                {
+                  "instruction": "תעודד את נועם לשתף איך הוא הרגיש בהפסקה",
+                  "desiredTone": "חם, מרגיע",
+                  "suggestedAnimationTriggerId": "EMPATHIC_NOD"
+                }
+                """;
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/steering", sessionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(steeringPayload)))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/steering", sessionId)
+                        .header(InternalApiKeyFilter.HEADER_NAME, INTERNAL_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(steeringPayload)))
+                .andExpect(status().isUnauthorized());
+
+        // 2. Cross-therapist steering and end -> 403 Forbidden
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/steering", sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(steeringPayload)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/end", sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenB))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        // 3. Blank instruction -> 400 Bad Request
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/steering", sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json("{\"instruction\":\"   \"}")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        // 4. Valid live steering -> 200 OK with FORWARDED status and forwarded to Team 3
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/steering", sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(steeringPayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessionId").value(sessionId.toString()))
+                .andExpect(jsonPath("$.status").value("FORWARDED"))
+                .andExpect(jsonPath("$.forwardedAt").isNotEmpty());
+
+        ArgumentCaptor<Team3SteeringRequestDto> steeringCaptor = ArgumentCaptor.forClass(Team3SteeringRequestDto.class);
+        verify(team3AiClient).forwardSteering(eq(sessionId), steeringCaptor.capture());
+        assertThat(steeringCaptor.getValue().instruction()).isEqualTo("תעודד את נועם לשתף איך הוא הרגיש בהפסקה");
+        assertThat(steeringCaptor.getValue().desiredTone()).isEqualTo("חם, מרגיע");
+        assertThat(steeringCaptor.getValue().suggestedAnimationTriggerId()).isEqualTo("EMPATHIC_NOD");
+        assertThat(steeringCaptor.getValue().eventId()).isNotNull();
+
+        // 5. Team 3 forwarding failure on steering -> 502 Bad Gateway with ApiErrorResponse
+        doThrow(new ExternalServiceException("Team 3 AI Engine unreachable"))
+                .when(team3AiClient).forwardSteering(eq(sessionId), any(Team3SteeringRequestDto.class));
+
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/steering", sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(steeringPayload)))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.status").value(502))
+                .andExpect(jsonPath("$.error").value("Bad Gateway"))
+                .andExpect(jsonPath("$.path").value("/api/v1/sessions/" + sessionId + "/steering"));
+
+        // 6. Therapist ends session -> 200 OK, DB marked COMPLETED, Team 3 notified with timestamps
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/end", sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(sessionId.toString()))
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.startedAt").isNotEmpty())
+                .andExpect(jsonPath("$.endedAt").isNotEmpty())
+                .andExpect(jsonPath("$.durationSeconds").isNumber());
+
+        ArgumentCaptor<Team3EndSessionRequestDto> endCaptor = ArgumentCaptor.forClass(Team3EndSessionRequestDto.class);
+        verify(team3AiClient).notifySessionEnded(eq(sessionId), endCaptor.capture());
+        assertThat(endCaptor.getValue().eventId()).isNotNull();
+        assertThat(endCaptor.getValue().durationSeconds()).isGreaterThanOrEqualTo(600L);
+
+        TherapySession completedInDb = therapySessionRepository.findById(sessionId).orElseThrow();
+        assertThat(completedInDb.getStatus()).isEqualTo(SessionStatus.COMPLETED);
+        assertThat(completedInDb.getEndedAt()).isNotNull();
+        assertThat(completedInDb.getDurationSeconds()).isGreaterThanOrEqualTo(600L);
+
+        // 7. Subsequent steering or end on COMPLETED session -> 400 Bad Request
+        reset(team3AiClient);
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/steering", sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(steeringPayload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/end", sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        // 8. Missing session on steering / end -> 404 Not Found
+        UUID missingSessionId = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/steering", missingSessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(steeringPayload)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        mockMvc.perform(post("/api/v1/sessions/{sessionId}/end", missingSessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        // 9. Verify audit logs recorded LIVE_STEERING and END_SESSION
+        List<AuditLog> auditLogs = auditLogRepository.findAllByTherapistIdOrderByTimestampDesc(therapistAId);
+        assertThat(auditLogs)
+                .extracting(AuditLog::getAction)
+                .contains(SessionService.ACTION_LIVE_STEERING, SessionService.ACTION_END_SESSION);
     }
 
     private AuthContext registerTherapist(String email, String fullName) throws Exception {
