@@ -110,7 +110,7 @@ erDiagram
 | `animations` | `OneToMany` -> `AnimationTrigger` | רשימת האנימציות הזמינות לדמות זו |
 
 **מבנה ישות `AnimationTrigger` (`character_animations`):**
-* `animationTriggerId` (`String`, PK, למשל: `"IDLE_LISTEN"`, `"WAVE_HELLO"`, `"THINKING"`, `"CLAP_HAPPY"`, `"EMPATHIC_NOD"`, `"HUG_GESTURE"`).
+* `animationTriggerId` (`String`, PK – 10 המזהים הרשמיים לפי Contract 4 v1.1.0 מול צוותים 3, 4 ו-5: `"idle"`, `"listen"`, `"think"`, `"wave"`, `"talk_warm"` *(ברירת מחדל)*, `"talk_happy"`, `"talk_curious"`, `"talk_calm"`, `"clap"`, `"hug_gesture"`).
 * `displayName` (`String` – שם בעברית, למשל "נפנוף לשלום").
 * `aiUsageDescription` (`String` – הוראה למנוע ה-AI מתי לבחור באנימציה זו).
 
@@ -360,25 +360,14 @@ erDiagram
   * במקרה של **Retry עם אותו תוכן שכבר נשמר** (`transcriptArchived == true` ו-Hash תואם) – מחזיר **`200 OK`** (ACK) ללא שכפול.
   * במקרה של שליחת **תמליל שונה** לסשן שכבר נשמר (`transcriptArchived == true` ו-Hash שונה) – מחזיר **`409 Conflict`**.
 
-#### 5.3 התראות יוצאות מצוות 2 לצוות 3 (Live Steering וסיום מפגש)
+#### 5.3 התראות יוצאות מצוות 2 לצוות 3 (סיום מפגש – מעודכן ל-Contract 4 v1.1.0)
 כל קריאה יוצאת מצוות 2 לצוות 3 מתבצעת ב-HTTPS עם Header פנימי ייעודי `X-Internal-Service-Key` (ממשתנה סביבה `TEAM3_INTERNAL_API_KEY`, לעולם לא בקוד):
 
-1. **העברת הנחיית זמן אמת (`Live Steering`):**
-   * `POST {AI_SERVICE_BASE_URL}/internal/api/v1/sessions/{sessionId}/steering`
-   * **Request JSON:**
-     ```json
-     {
-       "eventId": "550e8400-e29b-41d4-a716-446655440001",
-       "instruction": "לעודד את הילד לדבר על הרגשות שלו",
-       "desiredTone": "calm",
-       "suggestedAnimationTriggerId": "EMPATHIC_NOD",
-       "issuedAt": "2026-11-25T20:00:00Z"
-     }
-     ```
-     *(`eventId` הוא UUID ייחודי שצוות 2 יוצר עבור Idempotency; `instruction` חובה; `desiredTone` ו-`suggestedAnimationTriggerId` אופציונליים).*
-   * **תגובה מצופה מצוות 3:** `200 OK`.
+* **הערה חשובה – ביטול מסלול Live Steering ישיר מצוות 2 לצוות 3:**
+  לפי Contract 4 v1.1.0 מול צוות 5, הנחיות המטפל בזמן אמת (`liveSteering`) מועברות לצוות 3 **אך ורק דרך צוות 5** כדי למנוע כפילות הנחיות. צוות 2 **אינו** מעביר קריאות Steering ישירות לצוות 3.
+* **הערה לגבי `ttsDirectives` בארכוב (`POST /complete`):** צוות 3 שולח את השדה כמחרוזת JSON סריאליזית (`String`, עד 255 תווים) ללא שינוי סכמה בצוות 2.
 
-2. **התראת סיום מפגש (`End Session Notification`):**
+1. **התראת סיום מפגש (`End Session Notification`):**
    * `POST {AI_SERVICE_BASE_URL}/internal/api/v1/sessions/{sessionId}/end`
    * **Request JSON:**
      ```json
@@ -390,6 +379,7 @@ erDiagram
      }
      ```
      *(צוות 2 מעביר את הזמנים הרשמיים של הסשן כדי שצוות 3 יוכל להשתמש בהם בשליחת `POST /complete`).*
+   * **אמינות ו-Retry:** במקרה של timeout או שגיאת תקשורת זמנית, צוות 2 מבצע עד **3 ניסיונות Retry** עם **אותו `eventId`** (Idempotent בצד צוות 3).
    * **תגובה מצופה מצוות 3:** `202 Accepted` (לאחר מכן צוות 3 מקפיא את התמליל ושולח `POST /internal/api/v1/sessions/{sessionId}/complete`).
 
 ---
