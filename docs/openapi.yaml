@@ -91,7 +91,7 @@ components:
     AnimationTriggerDto:
       type: object
       properties:
-        animationTriggerId: { type: string, example: "WAVE_HELLO" }
+        animationTriggerId: { type: string, example: "wave" }
         displayName: { type: string, example: "נפנוף לשלום" }
         aiUsageDescription: { type: string, example: "השתמש בתחילת שיחה או בפרידה מהילד" }
 
@@ -130,7 +130,7 @@ components:
           enum: [CHILD, CHARACTER, THERAPIST_STEERING]
         content: { type: string, example: "היי נועם! איזה כיף שנפגשנו היום!" }
         ttsDirectives: { type: string, nullable: true, example: "שמח, נלהב" }
-        animationTriggerId: { type: string, nullable: true, example: "WAVE_HELLO" }
+        animationTriggerId: { type: string, nullable: true, example: "wave" }
 
     SessionResponseDto:
       type: object
@@ -205,7 +205,7 @@ components:
       type: object
       description: "Animation trigger as sent to the AI engine (no displayName)."
       properties:
-        animationTriggerId: { type: string, example: "WAVE_HELLO" }
+        animationTriggerId: { type: string, example: "wave" }
         aiUsageDescription: { type: string, example: "השתמש בתחילת שיחה או בפרידה מהילד" }
 
     SessionCompleteRequestDto:
