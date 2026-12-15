@@ -662,6 +662,13 @@ paths:
       responses:
         '200':
           description: Session completed and transcript encrypted at rest (idempotent ACK when retried with identical payload)
+          headers:
+            X-Archive-SHA256:
+              description: Lowercase hex SHA-256 archive payload digest (LIVE-1)
+              schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+            X-Archive-End-Event-Id:
+              description: Accepted end-session event UUID (LIVE-1)
+              schema: { type: string, format: uuid }
           content:
             application/json:
               schema:
@@ -670,7 +677,106 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: Conflict – transcript was already archived with different content
+          description: Conflict – transcript was already archived with different content or staging mismatch
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+
+  /internal/api/v1/sessions/{sessionId}/previous-summary:
+    get:
+      tags: ["Contract 5: Internal AI & Orchestrator API (Teams 3 & 5)"]
+      summary: Fetch the latest eligible prior READY summary for this active session (or null)
+      security: [{ internalServiceKey: [] }]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Prior eligible summary or explicit null (no PII or provenance IDs)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessionId, previousSessionSummary]
+                properties:
+                  sessionId: { type: string, format: uuid }
+                  previousSessionSummary: { type: string, nullable: true, maxLength: 2000 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /internal/api/v1/sessions/{sessionId}/entries/{sequenceNumber}:
+    put:
+      tags: ["Contract 5: Internal AI & Orchestrator API (Teams 3 & 5)"]
+      summary: Stage one encrypted final utterance in order (LIVE-1)
+      security: [{ internalServiceKey: [] }]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: sequenceNumber
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [turnId, timestamp, speaker, content, ttsDirectives, animationTriggerId, outcome]
+              properties:
+                turnId: { type: string, format: uuid }
+                timestamp: { type: string, format: date-time }
+                speaker: { type: string, enum: [CHILD, CHARACTER] }
+                content: { type: string, minLength: 1, maxLength: 10000 }
+                ttsDirectives: { type: string, nullable: true, maxLength: 255 }
+                animationTriggerId: { type: string, nullable: true, maxLength: 100 }
+                outcome: { type: string, nullable: true, enum: [REPLY, FALLBACK, null] }
+      responses:
+        '200':
+          description: Staged utterance receipt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessionId, sequenceNumber, turnId]
+                properties:
+                  sessionId: { type: string, format: uuid }
+                  sequenceNumber: { type: integer, minimum: 1 }
+                  turnId: { type: string, format: uuid }
+        '409':
+          description: Problem response with code GAP (includes expectedSequence) or CONFLICT
+        '410':
+          description: Problem response with code CLOSED (archive already sealed)
+
+  /internal/api/v1/sessions/{sessionId}/summary:
+    put:
+      tags: ["Contract 5: Internal AI & Orchestrator API (Teams 3 & 5)"]
+      summary: Store an immutable READY or EMPTY summary bound to a sealed archive (LIVE-1)
+      security: [{ internalServiceKey: [] }]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endEventId, lastSequenceNumber, archiveSha256, status, aiSummary]
+              properties:
+                endEventId: { type: string, format: uuid }
+                lastSequenceNumber: { type: integer, minimum: 0 }
+                archiveSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                status: { type: string, enum: [READY, EMPTY] }
+                aiSummary: { type: string, nullable: true, maxLength: 2000 }
+      responses:
+        '200':
+          description: Summary receipt (no sensitive summary text echoed)
+        '409':
+          description: Problem response with code ARCHIVE_PENDING or CONFLICT

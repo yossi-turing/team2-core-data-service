@@ -360,27 +360,22 @@ erDiagram
   * במקרה של **Retry עם אותו תוכן שכבר נשמר** (`transcriptArchived == true` ו-Hash תואם) – מחזיר **`200 OK`** (ACK) ללא שכפול.
   * במקרה של שליחת **תמליל שונה** לסשן שכבר נשמר (`transcriptArchived == true` ו-Hash שונה) – מחזיר **`409 Conflict`**.
 
-#### 5.3 התראות יוצאות מצוות 2 לצוות 3 (סיום מפגש – מעודכן ל-Contract 4 v1.1.0)
-כל קריאה יוצאת מצוות 2 לצוות 3 מתבצעת ב-HTTPS עם Header פנימי ייעודי `X-Internal-Service-Key` (ממשתנה סביבה `TEAM3_INTERNAL_API_KEY`, לעולם לא בקוד):
+#### 5.3 פרופיל Contract 5 R2 · LIVE-1 (חוזה סגור מול צוות 3 וצוות 5 – דצמבר 2026)
 
-* **הערה חשובה – ביטול מסלול Live Steering ישיר מצוות 2 לצוות 3:**
-  לפי Contract 4 v1.1.0 מול צוות 5, הנחיות המטפל בזמן אמת (`liveSteering`) מועברות לצוות 3 **אך ורק דרך צוות 5** כדי למנוע כפילות הנחיות. צוות 2 **אינו** מעביר קריאות Steering ישירות לצוות 3.
-* **הערה לגבי `ttsDirectives` בארכוב (`POST /complete`):** צוות 3 שולח את השדה כמחרוזת JSON סריאליזית (`String`, עד 255 תווים) ללא שינוי סכמה בצוות 2.
+כללי יסוד מוסכמים (בנוסף לשמירת תאימות אחורה על נתיבי `v1`):
+* **הפרדת מפתחות פנימיים:** כל קריאה פנימית משתמשת ב-`X-Internal-Service-Key` ייעודי לכל כיוון ושירות (`T3 → T2` עם מפתח בלעדי לצוות 3, `T2 → T3` עם `TEAM3_INTERNAL_API_KEY`, ומפתח נפרד לצוות 5). גישת צוות 5 לנתיבי LIVE-1 חסומה.
+* **דיוק זמנים:** כל חותמות הזמן (`Instant`) נוצרות ונשמרות ב-**UTC ברמת מילישניות** (`truncatedTo(ChronoUnit.MILLIS)`) בשני הצדדים לפני שמירה, שליחה וחישוב Hash – למניעת סטיות דיוק ב-PostgreSQL 16.
+* **פורמט שגיאות:** נתיבי `/api/v1/**` (צוות 1) נשארים ב-`ApiErrorResponse`; נתיבי LIVE-1 הפנימיים (`/internal/api/v1/**`) מחזירים סכמת `Problem` (`{ "code": "...", "expectedSequence": ... }`).
+* **גבולות מערכת ומדיניות ארכוב:** עד **500 הודעות** או **2,000,000 בתים UTF-8** לגוף ה-JSON של `/complete` (המוקדם מביניהם); מותרת שמירת הודעת `CHILD` אחרונה בודדת במקרה מוכח של הפסקת שיחה; שמירת ראיות טכניות ל-Replay למשך **30 יום**.
 
-1. **התראת סיום מפגש (`End Session Notification`):**
-   * `POST {AI_SERVICE_BASE_URL}/internal/api/v1/sessions/{sessionId}/end`
-   * **Request JSON:**
-     ```json
-     {
-       "eventId": "550e8400-e29b-41d4-a716-446655440002",
-       "startedAt": "2026-11-25T19:30:00Z",
-       "endedAt": "2026-11-25T20:00:00Z",
-       "durationSeconds": 1800
-     }
-     ```
-     *(צוות 2 מעביר את הזמנים הרשמיים של הסשן כדי שצוות 3 יוכל להשתמש בהם בשליחת `POST /complete`).*
-   * **אמינות ו-Retry:** במקרה של timeout או שגיאת תקשורת זמנית, צוות 2 מבצע עד **3 ניסיונות Retry** עם **אותו `eventId`** (Idempotent בצד צוות 3).
-   * **תגובה מצופה מצוות 3:** `202 Accepted` (לאחר מכן צוות 3 מקפיא את התמליל ושולח `POST /internal/api/v1/sessions/{sessionId}/complete`).
+**7 פעולות Contract 5 R2 · LIVE-1:**
+1. **`GET /internal/api/v1/sessions/{sessionId}/context` (`T3 → T2`):** מפעיל סשן פעם אחת (`CREATED → ACTIVE`, מסונכרן בנעילה מול `/end`), מחזיר הקשר ללא PII ו-10 מזהי האנימציות ב-lowercase (`talk_warm` ברירת מחדל).
+2. **`GET /internal/api/v1/sessions/{sessionId}/previous-summary` (`T3 → T2`):** מחזיר את הסיכום האחרון במצב `READY` ממפגש קודם שהושלם ונשמר עבור אותו `(patientId, therapistId)` (`endedAt < current.startedAt`), או `previousSessionSummary: null`. ב-MVP כל סיכום `READY` זמין אוטומטית (עם שדה `summaryReuseApproved` להרחבה לאישור ידני בצוות 1 בהמשך).
+3. **`POST {AI_SERVICE_BASE_URL}/internal/api/v1/sessions/{sessionId}/steering` (`T2 → T3`):** הנחיית Live Steering עוברת ישירות `T1 → T2 → T3` (בוטל מ-Team 5 באישור אביאל). כולל Header מונוטוני `X-Steering-Revision`, ו-Payload `{ eventId, instruction, desiredTone, suggestedAnimationTriggerId, issuedAt }`, שיגור אחרי Commit (Outbox) ואימות `SteeringReceipt` (`QUEUED`/`STALE`/`DUPLICATE`).
+4. **`PUT /internal/api/v1/sessions/{sessionId}/entries/{sequenceNumber}` (`T3 → T2`):** כתיבת Staging מוצפנת לכל הודעה סופית (`CHILD` באי-זוגיים, `CHARACTER` בזוגיים, עם `turnId`, `outcome` ו-`ttsDirectives` כמחרוזת JSON <= 255). מחזיר `409 GAP` (`expectedSequence`), `409 CONFLICT`, או `410 CLOSED`.
+5. **`POST {AI_SERVICE_BASE_URL}/internal/api/v1/sessions/{sessionId}/end` (`T2 → T3`):** שמירת `endEventId` קבוע ומעבר לשלב ארכיון `DRAINING` בטרנזקציה, שיגור אחרי Commit (Outbox + עד 3 ניסיונות Retry עם אותו `eventId`) של `{ eventId, startedAt, endedAt, durationSeconds }`. ללא קריאה לצוות 3 אם הסשן בוטל ב-`CREATED`. תגובה מצופה: `202 Accepted`.
+6. **`POST /internal/api/v1/sessions/{sessionId}/complete` (`T3 → T2`):** ב-LIVE-1 מאמת `DRAINING`, זמני `/end`, והתאמת `1..N` מול טבלת ה-Staging (`aiSummary: null`), מעביר ל-`SEALED`, ומוסיף לתגובת `200 OK` את שני ה-Headers: `X-Archive-SHA256` ו-`X-Archive-End-Event-Id`.
+7. **`PUT /internal/api/v1/sessions/{sessionId}/summary` (`T3 → T2`):** שומר תוצאת סיכום נפרדת (`READY` עם טקסט מוצפן עד 2,000 תווים, או `EMPTY` עם `null`) הקשורה ל-`(endEventId, lastSequenceNumber, archiveSha256)` מבלי לשנות את `transcriptPayloadHash`. מחזיר `409 ARCHIVE_PENDING` לפני ארכוב ו-`409 CONFLICT` בחוסר התאמה.
 
 ---
 
