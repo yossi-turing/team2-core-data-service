@@ -37,6 +37,9 @@ app:
     jwt-secret: ${JWT_SECRET:dGVhbTItc2VjcmV0LWtleS1mb3Itand0LXNpZ25pbmctbXVzdC1iZS1hdC1sZWFzdC0yNTYtYml0cw==}
     jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
     internal-service-key: ${INTERNAL_SERVICE_API_KEY:team2-internal-secret-key-dev}
+    # Contract 5 R2 (LIVE-1) isolated inbound keys. Team 3 falls back to internal-service-key before cutover.
+    team3-inbound-key: ${TEAM2_INTERNAL_SERVICE_KEY:}
+    team5-inbound-key: ${TEAM5_INTERNAL_SERVICE_KEY:}
   integrations:
     team3:
       base-url: ${AI_SERVICE_BASE_URL:}

@@ -38,10 +38,13 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    JwtService jwtService,
                                                    SecurityErrorWriter errorWriter,
-                                                   @Value("${app.security.internal-service-key}") String internalServiceKey)
+                                                   @Value("${app.security.internal-service-key}") String internalServiceKey,
+                                                   @Value("${app.security.team3-inbound-key:}") String team3InboundKey,
+                                                   @Value("${app.security.team5-inbound-key:}") String team5InboundKey)
             throws Exception {
         JwtAuthenticationFilter jwtFilter = new JwtAuthenticationFilter(jwtService);
-        InternalApiKeyFilter internalKeyFilter = new InternalApiKeyFilter(internalServiceKey, errorWriter);
+        String team3Key = (team3InboundKey != null && !team3InboundKey.isBlank()) ? team3InboundKey : internalServiceKey;
+        InternalApiKeyFilter internalKeyFilter = new InternalApiKeyFilter(team3Key, team5InboundKey, errorWriter);
 
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -56,6 +59,7 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_DOC_PATHS).permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/v1/auth/**").permitAll()
+                        .requestMatchers("/internal/api/v1/sessions/**").hasAuthority(InternalApiKeyFilter.ROLE_TEAM3_AI)
                         .requestMatchers("/internal/api/v1/**").hasAuthority(InternalApiKeyFilter.ROLE_INTERNAL_SERVICE)
                         .requestMatchers("/api/v1/**").hasAuthority(JwtService.ROLE_THERAPIST)
                         .anyRequest().denyAll())
