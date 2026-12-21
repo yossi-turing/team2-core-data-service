@@ -76,6 +76,32 @@ public class TherapySession {
     @Convert(converter = CryptoAttributeConverter.class)
     private String aiSummary;
 
+    // ---- Contract 5 R2 · LIVE-1 state (Issue #31). Safe PostgreSQL defaults for existing rows. ----
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "session_profile", nullable = false, length = 16, columnDefinition = "varchar(16) default 'LIVE_1'")
+    private SessionProfile sessionProfile = SessionProfile.LIVE_1;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "archive_phase", nullable = false, length = 16, columnDefinition = "varchar(16) default 'OPEN'")
+    private ArchivePhase archivePhase = ArchivePhase.OPEN;
+
+    @Column(name = "end_event_id")
+    private UUID endEventId;
+
+    @Column(name = "last_steering_revision", nullable = false, columnDefinition = "bigint default 0")
+    private long lastSteeringRevision = 0L;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "summary_status", nullable = false, length = 16, columnDefinition = "varchar(16) default 'PENDING'")
+    private SummaryStatus summaryStatus = SummaryStatus.PENDING;
+
+    @Column(name = "summary_reuse_approved", nullable = false, columnDefinition = "boolean default true")
+    private boolean summaryReuseApproved = true;
+
+    @Column(name = "summary_last_sequence")
+    private Integer summaryLastSequence;
+
     /**
      * Contract 5.2 idempotency: true once POST /complete archived the transcript.
      * Kept separate from "transcript is empty" so a retry is detected explicitly.
@@ -194,6 +220,62 @@ public class TherapySession {
 
     public void setAiSummary(String aiSummary) {
         this.aiSummary = aiSummary;
+    }
+
+    public SessionProfile getSessionProfile() {
+        return sessionProfile;
+    }
+
+    public void setSessionProfile(SessionProfile sessionProfile) {
+        this.sessionProfile = sessionProfile;
+    }
+
+    public ArchivePhase getArchivePhase() {
+        return archivePhase;
+    }
+
+    public void setArchivePhase(ArchivePhase archivePhase) {
+        this.archivePhase = archivePhase;
+    }
+
+    public UUID getEndEventId() {
+        return endEventId;
+    }
+
+    public void setEndEventId(UUID endEventId) {
+        this.endEventId = endEventId;
+    }
+
+    public long getLastSteeringRevision() {
+        return lastSteeringRevision;
+    }
+
+    public void setLastSteeringRevision(long lastSteeringRevision) {
+        this.lastSteeringRevision = lastSteeringRevision;
+    }
+
+    public SummaryStatus getSummaryStatus() {
+        return summaryStatus;
+    }
+
+    public void setSummaryStatus(SummaryStatus summaryStatus) {
+        this.summaryStatus = summaryStatus;
+    }
+
+    public boolean isSummaryReuseApproved() {
+        return summaryReuseApproved;
+    }
+
+    public void setSummaryReuseApproved(boolean summaryReuseApproved) {
+        this.summaryReuseApproved = summaryReuseApproved;
+    }
+
+    public Integer getSummaryLastSequence() {
+        return summaryLastSequence;
+    }
+
+    public void setSummaryLastSequence(Integer summaryLastSequence) {
+        this.summaryLastSequence = summaryLastSequence;
     }
 
     public boolean isTranscriptArchived() {
