@@ -9,8 +9,10 @@ import com.therapy.coredataservice.dto.internal.SessionCompleteRequestDto;
 import com.therapy.coredataservice.dto.internal.SessionCompleteResponseDto;
 import com.therapy.coredataservice.entity.SessionStatus;
 import com.therapy.coredataservice.exception.GlobalExceptionHandler;
+import com.therapy.coredataservice.exception.ProblemExceptionHandler;
 import com.therapy.coredataservice.exception.ResourceNotFoundException;
 import com.therapy.coredataservice.service.InternalSessionService;
+import com.therapy.coredataservice.service.InternalSessionService.CompleteArchiveResult;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -30,11 +32,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = InternalSessionController.class)
-@Import(GlobalExceptionHandler.class)
+@Import({GlobalExceptionHandler.class, ProblemExceptionHandler.class})
 @AutoConfigureMockMvc(addFilters = false)
 class InternalSessionControllerTest {
 
@@ -121,11 +124,17 @@ class InternalSessionControllerTest {
     }
 
     @Test
-    void completeSessionShouldReturn200WithContract5Response() throws Exception {
+    void completeSessionShouldReturn200WithContract5ResponseAndArchiveHeaders() throws Exception {
         UUID sessionId = UUID.fromString("77a1b2c3-4567-89ab-cdef-0123456789ab");
+        UUID endEventId = UUID.fromString("550e8400-e29b-41d4-a716-446655440002");
+        String sha256 = "0".repeat(64);
 
-        when(internalSessionService.completeSession(eq(sessionId), any(SessionCompleteRequestDto.class)))
-                .thenReturn(new SessionCompleteResponseDto(sessionId, SessionStatus.COMPLETED, 3));
+        when(internalSessionService.completeSessionWithMetadata(eq(sessionId), any(SessionCompleteRequestDto.class)))
+                .thenReturn(new CompleteArchiveResult(
+                        new SessionCompleteResponseDto(sessionId, SessionStatus.COMPLETED, 3),
+                        sha256,
+                        endEventId
+                ));
 
         String payload = """
                 {
@@ -140,7 +149,7 @@ class InternalSessionControllerTest {
                       "speaker": "CHARACTER",
                       "content": "היי נועם! איזה כיף שנפגשנו היום!",
                       "ttsDirectives": "שמח, נלהב",
-                      "animationTriggerId": "WAVE_HELLO"
+                      "animationTriggerId": "wave"
                     },
                     {
                       "sequenceNumber": 2,
@@ -166,6 +175,8 @@ class InternalSessionControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isOk())
+                .andExpect(header().string(InternalSessionController.HEADER_ARCHIVE_SHA256, sha256))
+                .andExpect(header().string(InternalSessionController.HEADER_ARCHIVE_END_EVENT_ID, endEventId.toString()))
                 .andExpect(jsonPath("$.sessionId").value(sessionId.toString()))
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.savedTranscriptCount").value(3));

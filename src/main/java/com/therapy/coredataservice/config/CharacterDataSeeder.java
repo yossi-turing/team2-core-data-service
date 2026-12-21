@@ -14,12 +14,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Component
 public class CharacterDataSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(CharacterDataSeeder.class);
     static final String DEFAULT_AVATAR_BASE_URL = "https://cdn.example.com/characters";
+    public static final String DEFAULT_ANIMATION_TRIGGER_ID = "talk_warm";
+
+    private static final Set<String> LEGACY_UPPERCASE_ANIMATION_IDS = Set.of(
+            "WAVE_HELLO",
+            "IDLE_LISTEN",
+            "THINKING",
+            "CLAP_HAPPY",
+            "EMPATHIC_NOD",
+            "HUG_GESTURE"
+    );
 
     private final CharacterRepository characterRepository;
     private final AnimationTriggerRepository animationTriggerRepository;
@@ -46,58 +58,75 @@ public class CharacterDataSeeder implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        List<AnimationTrigger> animations = seedAnimationsIfEmpty();
-        seedCharactersIfEmpty(animations);
+        List<AnimationTrigger> animations = syncOfficialAnimations();
+        seedOrSyncDefaultCharacters(animations);
+        cleanupLegacyUppercaseAnimations();
     }
 
-    private List<AnimationTrigger> seedAnimationsIfEmpty() {
-        if (animationTriggerRepository.count() > 0) {
-            log.debug("Animation triggers already exist in DB, skipping animation seeding.");
-            return animationTriggerRepository.findAll();
-        }
-
-        List<AnimationTrigger> defaultAnimations = List.of(
+    private List<AnimationTrigger> syncOfficialAnimations() {
+        List<AnimationTrigger> officialAnimations = List.of(
                 new AnimationTrigger(
-                        "WAVE_HELLO",
-                        "נפנוף לשלום",
-                        "השתמש בתחילת שיחה או בפרידה מהילד"
+                        "idle",
+                        "מנוחה",
+                        "מצב ניטרלי רגוע כשהדמות ממתינה ללא דיבור"
                 ),
                 new AnimationTrigger(
-                        "IDLE_LISTEN",
+                        "listen",
                         "הקשבה",
-                        "השתמש כאשר הדמות מקשיבה או שואלת שאלה רגועה"
+                        "השתמש כאשר הדמות מקשיבה לילד או ממתינה לתשובתו"
                 ),
                 new AnimationTrigger(
-                        "THINKING",
+                        "think",
                         "חשיבה",
                         "השתמש כאשר הדמות מהרהרת או מתלבטת יחד עם הילד"
                 ),
                 new AnimationTrigger(
-                        "CLAP_HAPPY",
+                        "wave",
+                        "נפנוף לשלום",
+                        "השתמש בתחילת שיחה או בפרידה מהילד"
+                ),
+                new AnimationTrigger(
+                        DEFAULT_ANIMATION_TRIGGER_ID,
+                        "דיבור חם",
+                        "ברירת מחדל: השתמש לדיבור חם, תומך ואמפתי בשגרה"
+                ),
+                new AnimationTrigger(
+                        "talk_happy",
+                        "דיבור שמח",
+                        "השתמש לדיבור נלהב, שמח וחיזוק חיובי לילד"
+                ),
+                new AnimationTrigger(
+                        "talk_curious",
+                        "דיבור סקרן",
+                        "השתמש בעת שאילת שאלה פתוחה או גילוי עניין בסיפור של הילד"
+                ),
+                new AnimationTrigger(
+                        "talk_calm",
+                        "דיבור רגוע",
+                        "השתמש לדיבור איטי, מרגיע ומכיל כשהילד מתוח או נסער"
+                ),
+                new AnimationTrigger(
+                        "clap",
                         "מחיאת כף",
-                        "השתמש לשמחה, התלהבות וחיזוק חיובי לילד"
+                        "השתמש לשמחה, התלהבות וחיזוק חיובי להצלחה של הילד"
                 ),
                 new AnimationTrigger(
-                        "EMPATHIC_NOD",
-                        "הנהון אמפתי",
-                        "השתמש כדי לשדר הבנה, הכלה ואמפתיה כשהילד משתף רגש מורכב או קושי"
-                ),
-                new AnimationTrigger(
-                        "HUG_GESTURE",
+                        "hug_gesture",
                         "מחוות חיבוק",
                         "השתמש לעידוד רגשי עמוק, נחמה ומתן תחושת חום וביטחון לילד"
                 )
         );
 
-        List<AnimationTrigger> savedAnimations = animationTriggerRepository.saveAll(defaultAnimations);
-        log.info("Seeded {} default animation triggers.", savedAnimations.size());
+        List<AnimationTrigger> savedAnimations = animationTriggerRepository.saveAll(officialAnimations);
+        log.info("Synchronized {} official lowercase animation triggers (default={}).",
+                savedAnimations.size(), DEFAULT_ANIMATION_TRIGGER_ID);
         return savedAnimations;
     }
 
-    private void seedCharactersIfEmpty(List<AnimationTrigger> availableAnimations) {
+    private void seedOrSyncDefaultCharacters(List<AnimationTrigger> availableAnimations) {
         if (characterRepository.count() > 0) {
-            backfillMissingDefaultAvatarUrls();
-            log.debug("Characters already exist in DB, skipping character seeding.");
+            syncExistingDefaultCharacters(availableAnimations);
+            log.debug("Characters already exist in DB, synced defaults where needed.");
             return;
         }
 
@@ -144,21 +173,58 @@ public class CharacterDataSeeder implements CommandLineRunner {
         log.info("Seeded {} default characters.", savedCharacters.size());
     }
 
-    private void backfillMissingDefaultAvatarUrls() {
+    private void syncExistingDefaultCharacters(List<AnimationTrigger> officialAnimations) {
         Map<String, String> defaultAvatars = Map.of(
                 "char_astro", buildAvatarUrl("char_astro"),
                 "char_rex", buildAvatarUrl("char_rex"),
                 "char_leo", buildAvatarUrl("char_leo")
         );
+        Set<String> officialIds = officialAnimations.stream()
+                .map(AnimationTrigger::getAnimationTriggerId)
+                .collect(Collectors.toSet());
 
-        List<CharacterEntity> updated = characterRepository.findAllById(defaultAvatars.keySet()).stream()
-                .filter(character -> character.getAvatarUrl() == null || character.getAvatarUrl().isBlank())
-                .peek(character -> character.setAvatarUrl(defaultAvatars.get(character.getId())))
-                .toList();
+        List<CharacterEntity> existingCharacters = characterRepository.findAll();
+        boolean anyChanged = false;
+        for (CharacterEntity character : existingCharacters) {
+            boolean changed = false;
 
-        if (!updated.isEmpty()) {
-            characterRepository.saveAll(updated);
-            log.info("Backfilled missing avatarUrl for {} existing default characters.", updated.size());
+            if (defaultAvatars.containsKey(character.getId())
+                    && (character.getAvatarUrl() == null || character.getAvatarUrl().isBlank())) {
+                character.setAvatarUrl(defaultAvatars.get(character.getId()));
+                changed = true;
+            }
+
+            Set<String> currentAnimationIds = character.getAvailableAnimations() == null
+                    ? Set.of()
+                    : character.getAvailableAnimations().stream()
+                    .map(AnimationTrigger::getAnimationTriggerId)
+                    .collect(Collectors.toSet());
+
+            boolean hasLegacyTrigger = currentAnimationIds.stream().anyMatch(LEGACY_UPPERCASE_ANIMATION_IDS::contains);
+            boolean missingOfficialTrigger = defaultAvatars.containsKey(character.getId())
+                    && !currentAnimationIds.equals(officialIds);
+
+            if (hasLegacyTrigger || missingOfficialTrigger) {
+                character.setAvailableAnimations(officialAnimations);
+                changed = true;
+            }
+
+            if (changed) {
+                anyChanged = true;
+            }
+        }
+
+        if (anyChanged) {
+            characterRepository.saveAllAndFlush(existingCharacters);
+            log.info("Synchronized existing characters with official lowercase animation catalog and default avatars.");
+        }
+    }
+
+    private void cleanupLegacyUppercaseAnimations() {
+        List<AnimationTrigger> legacyTriggers = animationTriggerRepository.findAllById(LEGACY_UPPERCASE_ANIMATION_IDS);
+        if (!legacyTriggers.isEmpty()) {
+            animationTriggerRepository.deleteAll(legacyTriggers);
+            log.info("Removed {} legacy uppercase animation triggers from DB.", legacyTriggers.size());
         }
     }
 

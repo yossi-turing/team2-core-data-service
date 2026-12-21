@@ -25,12 +25,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CharacterDataSeederTest {
 
     private static final List<String> EXPECTED_ANIMATION_IDS = List.of(
-            "WAVE_HELLO",
-            "IDLE_LISTEN",
-            "THINKING",
-            "CLAP_HAPPY",
-            "EMPATHIC_NOD",
-            "HUG_GESTURE"
+            "idle",
+            "listen",
+            "think",
+            "wave",
+            "talk_warm",
+            "talk_happy",
+            "talk_curious",
+            "talk_calm",
+            "clap",
+            "hug_gesture"
     );
 
     @Autowired
@@ -43,7 +47,7 @@ class CharacterDataSeederTest {
     private AnimationTriggerRepository animationTriggerRepository;
 
     @Test
-    void shouldSeedDefaultAnimationTriggersOnStartup() {
+    void shouldSeedTenOfficialLowercaseAnimationTriggersOnStartup() {
         List<AnimationTrigger> triggers = animationTriggerRepository.findAll();
 
         assertThat(triggers).hasSize(EXPECTED_ANIMATION_IDS.size());
@@ -57,7 +61,7 @@ class CharacterDataSeederTest {
     }
 
     @Test
-    void shouldSeedDefaultCharactersWithAnimationsOnStartup() {
+    void shouldSeedDefaultCharactersWithLowercaseAnimationsOnStartup() {
         List<CharacterEntity> characters = characterRepository.findAll();
 
         assertThat(characters)
@@ -92,6 +96,27 @@ class CharacterDataSeederTest {
 
         assertThat(characterRepository.count()).isEqualTo(initialCharacterCount);
         assertThat(animationTriggerRepository.count()).isEqualTo(initialAnimationCount);
+    }
+
+    @Test
+    void shouldSyncExistingDbFromLegacyUppercaseAnimationsToTenLowercaseAnimations() {
+        AnimationTrigger legacyWave = animationTriggerRepository.save(
+                new AnimationTrigger("WAVE_HELLO", "נפנוף לשלום", "legacy"));
+        AnimationTrigger legacyListen = animationTriggerRepository.save(
+                new AnimationTrigger("IDLE_LISTEN", "הקשבה", "legacy"));
+
+        CharacterEntity astro = characterRepository.findById("char_astro").orElseThrow();
+        astro.setAvailableAnimations(List.of(legacyWave, legacyListen));
+        characterRepository.saveAndFlush(astro);
+
+        characterDataSeeder.run();
+
+        assertThat(animationTriggerRepository.findAll())
+                .extracting(AnimationTrigger::getAnimationTriggerId)
+                .containsExactlyInAnyOrderElementsOf(EXPECTED_ANIMATION_IDS);
+        assertThat(characterRepository.findById("char_astro").orElseThrow().getAvailableAnimations())
+                .extracting(AnimationTrigger::getAnimationTriggerId)
+                .containsExactlyInAnyOrderElementsOf(EXPECTED_ANIMATION_IDS);
     }
 
     @Test
