@@ -261,6 +261,16 @@ erDiagram
   * **Response (`200 OK`):** `{ "sessionId": "77a1b2c3-...", "status": "FORWARDED", "forwardedAt": "..." }`.
 * **`POST /api/v1/sessions/{sessionId}/end`** – סיום סשן יזום ע"י המטפל: מאמת בעלות מטפל, מעדכן את סטטוס הסשן ל-`COMPLETED` (כולל `endedAt` ו-`durationSeconds`), מעדכן את צוות 3 / צוות 5 לסיים את השיחה, ומחזיר את אובייקט הסשן המעודכן.
 
+#### 1.5 תמלול חי בזמן אמת למטפל – WebSocket (ללא STOMP)
+* **כתובת:** `ws(s)://<host>/ws/sessions/{sessionId}`
+* **אימות (הודעה ראשונה מיד אחרי החיבור – ללא JWT ב-URL):**
+  * הפרונט שולח `{ "type": "AUTH", "token": "<JWT>" }`.
+  * השרת מאמת JWT + בעלות מטפל על ה-`sessionId` (טיימאאוט 5 שניות) ומחזיר `{ "type": "AUTH_OK", "sessionId": "..." }`.
+* **אירועים בזמן אמת מהשרת לפרונט:**
+  * מיד לאחר `AUTH_OK`: שליחת כל ההודעות שכבר שמורות בסשן (`session_live_entries`) לפי הסדר.
+  * בכל הודעה חדשה שמגיעה מצוות 3 (`PUT /entries/{seq}`): `{ "type": "TRANSCRIPT_ENTRY", "data": { "sequenceNumber", "timestamp", "speaker", "content", "ttsDirectives", "animationTriggerId" } }`.
+  * בסיום הסשן (`/end` או `/complete`): `{ "type": "SESSION_ENDED", "sessionId": "..." }`.
+
 ---
 
 ### חוזה 5: מנוע שיחות AI (צוות 3) ומתזמר זמן אמת (צוות 5) מול באקנד נתונים (צוות 2) – Internal REST API
