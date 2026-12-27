@@ -1,5 +1,6 @@
 package com.therapy.coredataservice.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.therapy.coredataservice.dto.internal.Team3EndSessionRequestDto;
 import com.therapy.coredataservice.dto.internal.Team3SteeringRequestDto;
 import com.therapy.coredataservice.dto.session.SessionCreateRequestDto;
@@ -7,15 +8,20 @@ import com.therapy.coredataservice.dto.session.SessionNotesPatchDto;
 import com.therapy.coredataservice.dto.session.SessionResponseDto;
 import com.therapy.coredataservice.dto.session.SessionSteeringRequestDto;
 import com.therapy.coredataservice.dto.session.SessionSteeringResponseDto;
+import com.therapy.coredataservice.entity.ArchivePhase;
+import com.therapy.coredataservice.entity.OutboundEvent;
+import com.therapy.coredataservice.entity.OutboundEventType;
 import com.therapy.coredataservice.entity.Patient;
 import com.therapy.coredataservice.entity.SessionStatus;
 import com.therapy.coredataservice.entity.SpeakerType;
+import com.therapy.coredataservice.entity.SummaryStatus;
 import com.therapy.coredataservice.entity.TherapySession;
 import com.therapy.coredataservice.entity.TranscriptEntry;
 import com.therapy.coredataservice.exception.ExternalServiceException;
 import com.therapy.coredataservice.exception.ForbiddenAccessException;
 import com.therapy.coredataservice.exception.ResourceNotFoundException;
 import com.therapy.coredataservice.repository.CharacterRepository;
+import com.therapy.coredataservice.repository.OutboundEventRepository;
 import com.therapy.coredataservice.repository.PatientRepository;
 import com.therapy.coredataservice.repository.TherapySessionRepository;
 import com.therapy.coredataservice.security.JwtService;
@@ -26,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -62,7 +69,13 @@ class SessionServiceTest {
     private AuditLogService auditLogService;
 
     @Mock
-    private Team3AiClient team3AiClient;
+    private OutboundEventRepository outboundEventRepository;
+
+    @Mock
+    private OutboundEventDispatcher outboundEventDispatcher;
+
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     @InjectMocks
     private SessionService sessionService;
@@ -335,15 +348,21 @@ class SessionServiceTest {
     }
 
     @Test
-    void sendLiveSteeringForwardsPayloadToTeam3AndLogsAudit() {
+    void sendLiveSteeringWritesOutboxIncrementsRevisionDispatchesAndLogsAudit() {
         UUID sessionId = UUID.randomUUID();
+        UUID outboundRowId = UUID.randomUUID();
         TherapySession session = buildSession(sessionId, patientId, therapistId, SessionStatus.ACTIVE);
-        when(therapySessionRepository.findByIdAndTherapistId(sessionId, therapistId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
+        when(outboundEventRepository.save(any(OutboundEvent.class))).thenAnswer(inv -> {
+            OutboundEvent ev = inv.getArgument(0);
+            ev.setId(outboundRowId);
+            return ev;
+        });
 
         SessionSteeringRequestDto request = new SessionSteeringRequestDto(
                 "תעודד את הילד לשתף מה הוא הרגיש בהפסקה",
                 "חם, מרגיע",
-                "EMPATHIC_NOD"
+                "talk_calm"
         );
 
         SessionSteeringResponseDto response = sessionService.sendLiveSteering(sessionId, request);
@@ -351,14 +370,21 @@ class SessionServiceTest {
         assertThat(response.sessionId()).isEqualTo(sessionId);
         assertThat(response.status()).isEqualTo(SessionService.STEERING_STATUS_FORWARDED);
         assertThat(response.forwardedAt()).isNotNull();
+        assertThat(response.forwardedAt().getNano() % 1_000_000).isZero();
+        assertThat(session.getLastSteeringRevision()).isEqualTo(1L);
+
+        ArgumentCaptor<OutboundEvent> outboxCaptor = ArgumentCaptor.forClass(OutboundEvent.class);
+        verify(outboundEventRepository).save(outboxCaptor.capture());
+        assertThat(outboxCaptor.getValue().getType()).isEqualTo(OutboundEventType.STEERING);
+        assertThat(outboxCaptor.getValue().getSessionId()).isEqualTo(sessionId);
 
         ArgumentCaptor<Team3SteeringRequestDto> captor = ArgumentCaptor.forClass(Team3SteeringRequestDto.class);
-        verify(team3AiClient).forwardSteering(eq(sessionId), captor.capture());
+        verify(outboundEventDispatcher).dispatchSteering(eq(outboundRowId), eq(sessionId), eq(1L), captor.capture());
         Team3SteeringRequestDto forwarded = captor.getValue();
         assertThat(forwarded.eventId()).isNotNull();
         assertThat(forwarded.instruction()).isEqualTo("תעודד את הילד לשתף מה הוא הרגיש בהפסקה");
         assertThat(forwarded.desiredTone()).isEqualTo("חם, מרגיע");
-        assertThat(forwarded.suggestedAnimationTriggerId()).isEqualTo("EMPATHIC_NOD");
+        assertThat(forwarded.suggestedAnimationTriggerId()).isEqualTo("talk_calm");
         assertThat(forwarded.issuedAt()).isEqualTo(response.forwardedAt());
 
         verify(auditLogService).logAction(
@@ -373,7 +399,7 @@ class SessionServiceTest {
     void sendLiveSteeringRejectsCompletedSession() {
         UUID sessionId = UUID.randomUUID();
         TherapySession session = buildSession(sessionId, patientId, therapistId, SessionStatus.COMPLETED);
-        when(therapySessionRepository.findByIdAndTherapistId(sessionId, therapistId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
 
         assertThatThrownBy(() -> sessionService.sendLiveSteering(
                 sessionId,
@@ -382,61 +408,75 @@ class SessionServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("completed");
 
-        verifyNoInteractions(team3AiClient, auditLogService);
+        verifyNoInteractions(outboundEventRepository, outboundEventDispatcher, auditLogService);
     }
 
     @Test
     void sendLiveSteeringThrowsForbiddenForOtherTherapist() {
         UUID sessionId = UUID.randomUUID();
-        when(therapySessionRepository.findByIdAndTherapistId(sessionId, therapistId)).thenReturn(Optional.empty());
-        when(therapySessionRepository.existsById(sessionId)).thenReturn(true);
+        TherapySession otherSession = buildSession(sessionId, patientId, UUID.randomUUID(), SessionStatus.ACTIVE);
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(otherSession));
 
         assertThatThrownBy(() -> sessionService.sendLiveSteering(
                 sessionId,
                 new SessionSteeringRequestDto("הנחיה", null, null)
         )).isInstanceOf(ForbiddenAccessException.class);
 
-        verifyNoInteractions(team3AiClient, auditLogService);
+        verifyNoInteractions(outboundEventRepository, outboundEventDispatcher, auditLogService);
     }
 
     @Test
-    void sendLiveSteeringPropagatesExternalServiceExceptionWhenForwardingFails() {
+    void sendLiveSteeringPropagatesExternalServiceExceptionWhenDispatchFails() {
         UUID sessionId = UUID.randomUUID();
+        UUID outboundRowId = UUID.randomUUID();
         TherapySession session = buildSession(sessionId, patientId, therapistId, SessionStatus.ACTIVE);
-        when(therapySessionRepository.findByIdAndTherapistId(sessionId, therapistId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
+        when(outboundEventRepository.save(any(OutboundEvent.class))).thenAnswer(inv -> {
+            OutboundEvent ev = inv.getArgument(0);
+            ev.setId(outboundRowId);
+            return ev;
+        });
         doThrow(new ExternalServiceException("Team 3 unavailable"))
-                .when(team3AiClient).forwardSteering(eq(sessionId), any(Team3SteeringRequestDto.class));
+                .when(outboundEventDispatcher)
+                .dispatchSteering(eq(outboundRowId), eq(sessionId), eq(1L), any(Team3SteeringRequestDto.class));
 
         assertThatThrownBy(() -> sessionService.sendLiveSteering(
                 sessionId,
                 new SessionSteeringRequestDto("הנחיה", null, null)
         )).isInstanceOf(ExternalServiceException.class);
-
-        verifyNoInteractions(auditLogService);
     }
 
     @Test
-    void endSessionCompletesSessionComputesDurationNotifiesTeam3AndLogsAudit() {
+    void endSessionOnActiveTransitionsToDrainingWritesOutboxDispatchesAndLogsAudit() {
         UUID sessionId = UUID.randomUUID();
+        UUID outboundRowId = UUID.randomUUID();
         TherapySession session = buildSession(sessionId, patientId, therapistId, SessionStatus.ACTIVE);
-        Instant startedAt = Instant.now().minusSeconds(900);
+        Instant startedAt = Instant.now().minusSeconds(900).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
         session.setStartedAt(startedAt);
 
-        when(therapySessionRepository.findByIdAndTherapistId(sessionId, therapistId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
         when(therapySessionRepository.save(any(TherapySession.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(outboundEventRepository.save(any(OutboundEvent.class))).thenAnswer(inv -> {
+            OutboundEvent ev = inv.getArgument(0);
+            ev.setId(outboundRowId);
+            return ev;
+        });
 
         SessionResponseDto response = sessionService.endSession(sessionId);
 
         assertThat(response.getId()).isEqualTo(sessionId);
         assertThat(response.getStatus()).isEqualTo(SessionStatus.COMPLETED);
+        assertThat(session.getArchivePhase()).isEqualTo(ArchivePhase.DRAINING);
+        assertThat(session.getEndEventId()).isNotNull();
         assertThat(response.getStartedAt()).isEqualTo(startedAt);
         assertThat(response.getEndedAt()).isNotNull();
+        assertThat(response.getEndedAt().getNano() % 1_000_000).isZero();
         assertThat(response.getDurationSeconds()).isGreaterThanOrEqualTo(900L);
 
         ArgumentCaptor<Team3EndSessionRequestDto> captor = ArgumentCaptor.forClass(Team3EndSessionRequestDto.class);
-        verify(team3AiClient).notifySessionEnded(eq(sessionId), captor.capture());
+        verify(outboundEventDispatcher).dispatchEndWithRetry(eq(outboundRowId), eq(sessionId), captor.capture());
         Team3EndSessionRequestDto notified = captor.getValue();
-        assertThat(notified.eventId()).isNotNull();
+        assertThat(notified.eventId()).isEqualTo(session.getEndEventId());
         assertThat(notified.startedAt()).isEqualTo(startedAt);
         assertThat(notified.endedAt()).isEqualTo(response.getEndedAt());
         assertThat(notified.durationSeconds()).isEqualTo(response.getDurationSeconds());
@@ -450,22 +490,24 @@ class SessionServiceTest {
     }
 
     @Test
-    void endSessionInitializesStartedAtWhenSessionNeverHadStartTimeAndSurvivesTeam3Failure() {
+    void endSessionOnCreatedCancelsLocallyWithoutCallingTeam3OrWritingOutbox() {
         UUID sessionId = UUID.randomUUID();
         TherapySession session = buildSession(sessionId, patientId, therapistId, SessionStatus.CREATED);
         session.setStartedAt(null);
 
-        when(therapySessionRepository.findByIdAndTherapistId(sessionId, therapistId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
         when(therapySessionRepository.save(any(TherapySession.class))).thenAnswer(inv -> inv.getArgument(0));
-        doThrow(new ExternalServiceException("Team 3 down"))
-                .when(team3AiClient).notifySessionEnded(eq(sessionId), any(Team3EndSessionRequestDto.class));
 
         SessionResponseDto response = sessionService.endSession(sessionId);
 
         assertThat(response.getStatus()).isEqualTo(SessionStatus.COMPLETED);
+        assertThat(session.getArchivePhase()).isEqualTo(ArchivePhase.SEALED);
+        assertThat(session.getSummaryStatus()).isEqualTo(SummaryStatus.EMPTY);
+        assertThat(session.getEndEventId()).isNull();
         assertThat(response.getStartedAt()).isEqualTo(response.getEndedAt());
         assertThat(response.getDurationSeconds()).isZero();
         verify(therapySessionRepository).save(session);
+        verifyNoInteractions(outboundEventRepository, outboundEventDispatcher);
         verify(auditLogService).logAction(
                 therapistId,
                 SessionService.ACTION_END_SESSION,
@@ -478,27 +520,27 @@ class SessionServiceTest {
     void endSessionRejectsAlreadyCompletedSession() {
         UUID sessionId = UUID.randomUUID();
         TherapySession session = buildSession(sessionId, patientId, therapistId, SessionStatus.COMPLETED);
-        when(therapySessionRepository.findByIdAndTherapistId(sessionId, therapistId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
 
         assertThatThrownBy(() -> sessionService.endSession(sessionId))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("already completed");
 
         verify(therapySessionRepository, never()).save(any());
-        verifyNoInteractions(team3AiClient, auditLogService);
+        verifyNoInteractions(outboundEventRepository, outboundEventDispatcher, auditLogService);
     }
 
     @Test
     void endSessionThrowsForbiddenForOtherTherapist() {
         UUID sessionId = UUID.randomUUID();
-        when(therapySessionRepository.findByIdAndTherapistId(sessionId, therapistId)).thenReturn(Optional.empty());
-        when(therapySessionRepository.existsById(sessionId)).thenReturn(true);
+        TherapySession otherSession = buildSession(sessionId, patientId, UUID.randomUUID(), SessionStatus.ACTIVE);
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(otherSession));
 
         assertThatThrownBy(() -> sessionService.endSession(sessionId))
                 .isInstanceOf(ForbiddenAccessException.class);
 
         verify(therapySessionRepository, never()).save(any());
-        verifyNoInteractions(team3AiClient, auditLogService);
+        verifyNoInteractions(outboundEventRepository, outboundEventDispatcher, auditLogService);
     }
 
     private static void authenticateAsTherapist(UUID therapistId) {

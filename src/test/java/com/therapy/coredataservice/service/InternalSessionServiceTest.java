@@ -15,6 +15,7 @@ import com.therapy.coredataservice.exception.ConflictException;
 import com.therapy.coredataservice.exception.ResourceNotFoundException;
 import com.therapy.coredataservice.repository.CharacterRepository;
 import com.therapy.coredataservice.repository.PatientRepository;
+import com.therapy.coredataservice.repository.SessionLiveEntryRepository;
 import com.therapy.coredataservice.repository.TherapySessionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,9 @@ class InternalSessionServiceTest {
 
     @Mock
     private CharacterRepository characterRepository;
+
+    @Mock
+    private SessionLiveEntryRepository sessionLiveEntryRepository;
 
     @InjectMocks
     private InternalSessionService internalSessionService;
@@ -100,7 +104,7 @@ class InternalSessionServiceTest {
 
     @Test
     void getSessionAiContextShouldActivateSessionAndStripPii() {
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
         when(patientRepository.findById(patientId)).thenReturn(Optional.of(patient));
         when(characterRepository.findById("char_astro")).thenReturn(Optional.of(character));
         when(therapySessionRepository.save(any(TherapySession.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -141,7 +145,7 @@ class InternalSessionServiceTest {
         session.setStatus(SessionStatus.ACTIVE);
         session.setStartedAt(existingStart);
 
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
         when(patientRepository.findById(patientId)).thenReturn(Optional.of(patient));
         when(characterRepository.findById("char_astro")).thenReturn(Optional.of(character));
 
@@ -155,7 +159,7 @@ class InternalSessionServiceTest {
     @Test
     void getSessionAiContextShouldThrowWhenSessionAlreadyCompleted() {
         session.setStatus(SessionStatus.COMPLETED);
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
 
         assertThatThrownBy(() -> internalSessionService.getSessionAiContext(sessionId))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -164,7 +168,7 @@ class InternalSessionServiceTest {
 
     @Test
     void getSessionAiContextShouldThrowNotFoundWhenSessionMissing() {
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.empty());
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> internalSessionService.getSessionAiContext(sessionId))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -172,7 +176,7 @@ class InternalSessionServiceTest {
 
     @Test
     void getSessionAiContextShouldThrowNotFoundWhenPatientMissing() {
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
         when(patientRepository.findById(patientId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> internalSessionService.getSessionAiContext(sessionId))
@@ -181,7 +185,7 @@ class InternalSessionServiceTest {
 
     @Test
     void getSessionAiContextShouldThrowNotFoundWhenCharacterMissing() {
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
         when(patientRepository.findById(patientId)).thenReturn(Optional.of(patient));
         when(characterRepository.findById("char_astro")).thenReturn(Optional.empty());
 
@@ -192,7 +196,7 @@ class InternalSessionServiceTest {
     @Test
     void completeSessionShouldPersistSortedTranscriptAndMarkCompleted() {
         session.setStatus(SessionStatus.ACTIVE);
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
         when(therapySessionRepository.save(any(TherapySession.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Instant startedAt = Instant.parse("2026-11-10T16:00:00Z");
@@ -255,7 +259,7 @@ class InternalSessionServiceTest {
     @Test
     void completeSessionShouldRejectEndedAtBeforeStartedAt() {
         session.setStatus(SessionStatus.ACTIVE);
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
 
         SessionCompleteRequestDto request = new SessionCompleteRequestDto(
                 Instant.parse("2026-11-10T16:20:00Z"),
@@ -277,7 +281,7 @@ class InternalSessionServiceTest {
         session.setTranscriptArchived(true);
         session.setTranscriptPayloadHash(InternalSessionService.computePayloadHash(request));
         session.setTranscript(List.of(new TranscriptEntry(), new TranscriptEntry()));
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
 
         SessionCompleteResponseDto response = internalSessionService.completeSession(sessionId, request);
 
@@ -293,7 +297,7 @@ class InternalSessionServiceTest {
         session.setTranscriptArchived(true);
         session.setTranscriptPayloadHash(
                 InternalSessionService.computePayloadHash(sampleCompleteRequest("בניתי חללית חדשה מלגו.")));
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
 
         SessionCompleteRequestDto changed = sampleCompleteRequest("תוכן אחר לגמרי");
 
@@ -306,7 +310,7 @@ class InternalSessionServiceTest {
     @Test
     void completeSessionShouldArchiveWhenCompletedViaEndButTranscriptNotArchived() {
         session.setStatus(SessionStatus.COMPLETED);
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
         when(therapySessionRepository.save(any(TherapySession.class))).thenAnswer(inv -> inv.getArgument(0));
 
         SessionCompleteResponseDto response =
@@ -348,7 +352,7 @@ class InternalSessionServiceTest {
 
     @Test
     void completeSessionShouldThrowNotFoundWhenSessionMissing() {
-        when(therapySessionRepository.findById(sessionId)).thenReturn(Optional.empty());
+        when(therapySessionRepository.findByIdForUpdate(sessionId)).thenReturn(Optional.empty());
 
         SessionCompleteRequestDto request = new SessionCompleteRequestDto(
                 Instant.parse("2026-11-10T16:00:00Z"),

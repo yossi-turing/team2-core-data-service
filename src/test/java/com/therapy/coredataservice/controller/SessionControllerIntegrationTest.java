@@ -36,6 +36,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
@@ -452,7 +453,7 @@ class SessionControllerIntegrationTest {
                 .andExpect(jsonPath("$.forwardedAt").isNotEmpty());
 
         ArgumentCaptor<Team3SteeringRequestDto> steeringCaptor = ArgumentCaptor.forClass(Team3SteeringRequestDto.class);
-        verify(team3AiClient).forwardSteering(eq(sessionId), steeringCaptor.capture());
+        verify(team3AiClient).forwardSteering(eq(sessionId), eq(1L), steeringCaptor.capture());
         assertThat(steeringCaptor.getValue().instruction()).isEqualTo("תעודד את נועם לשתף איך הוא הרגיש בהפסקה");
         assertThat(steeringCaptor.getValue().desiredTone()).isEqualTo("חם, מרגיע");
         assertThat(steeringCaptor.getValue().suggestedAnimationTriggerId()).isEqualTo("EMPATHIC_NOD");
@@ -460,7 +461,7 @@ class SessionControllerIntegrationTest {
 
         // 5. Team 3 forwarding failure on steering -> 502 Bad Gateway with ApiErrorResponse
         doThrow(new ExternalServiceException("Team 3 AI Engine unreachable"))
-                .when(team3AiClient).forwardSteering(eq(sessionId), any(Team3SteeringRequestDto.class));
+                .when(team3AiClient).forwardSteering(eq(sessionId), anyLong(), any(Team3SteeringRequestDto.class));
 
         mockMvc.perform(post("/api/v1/sessions/{sessionId}/steering", sessionId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
