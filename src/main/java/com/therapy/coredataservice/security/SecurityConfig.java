@@ -59,6 +59,7 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_DOC_PATHS).permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/v1/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/ws/sessions/*").permitAll()
                         .requestMatchers("/internal/api/v1/sessions/**").hasAuthority(InternalApiKeyFilter.ROLE_TEAM3_AI)
                         .requestMatchers("/internal/api/v1/**").hasAuthority(InternalApiKeyFilter.ROLE_INTERNAL_SERVICE)
                         .requestMatchers("/api/v1/**").hasAuthority(JwtService.ROLE_THERAPIST)
