@@ -24,6 +24,8 @@ import com.therapy.coredataservice.repository.OutboundEventRepository;
 import com.therapy.coredataservice.repository.PatientRepository;
 import com.therapy.coredataservice.repository.TherapySessionRepository;
 import com.therapy.coredataservice.security.SecurityUtils;
+import com.therapy.coredataservice.websocket.LiveTranscriptBroadcaster;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -59,6 +61,7 @@ public class SessionService {
     private final OutboundEventRepository outboundEventRepository;
     private final OutboundEventDispatcher outboundEventDispatcher;
     private final ObjectMapper objectMapper;
+    private final LiveTranscriptBroadcaster liveTranscriptBroadcaster;
 
     public SessionService(
             TherapySessionRepository therapySessionRepository,
@@ -69,6 +72,29 @@ public class SessionService {
             OutboundEventDispatcher outboundEventDispatcher,
             ObjectMapper objectMapper
     ) {
+        this(
+                therapySessionRepository,
+                patientRepository,
+                characterRepository,
+                auditLogService,
+                outboundEventRepository,
+                outboundEventDispatcher,
+                objectMapper,
+                null
+        );
+    }
+
+    @Autowired
+    public SessionService(
+            TherapySessionRepository therapySessionRepository,
+            PatientRepository patientRepository,
+            CharacterRepository characterRepository,
+            AuditLogService auditLogService,
+            OutboundEventRepository outboundEventRepository,
+            OutboundEventDispatcher outboundEventDispatcher,
+            ObjectMapper objectMapper,
+            LiveTranscriptBroadcaster liveTranscriptBroadcaster
+    ) {
         this.therapySessionRepository = therapySessionRepository;
         this.patientRepository = patientRepository;
         this.characterRepository = characterRepository;
@@ -76,6 +102,7 @@ public class SessionService {
         this.outboundEventRepository = outboundEventRepository;
         this.outboundEventDispatcher = outboundEventDispatcher;
         this.objectMapper = objectMapper;
+        this.liveTranscriptBroadcaster = liveTranscriptBroadcaster;
     }
 
     @Transactional
@@ -236,6 +263,7 @@ public class SessionService {
                     RESOURCE_TYPE_SESSION,
                     saved.getId().toString()
             );
+            runAfterCommit(() -> broadcastSessionEndedIfConfigured(sessionId));
             return SessionResponseDto.from(saved);
         }
 
@@ -276,13 +304,22 @@ public class SessionService {
         );
 
         UUID outboundEventId = savedEvent != null ? savedEvent.getId() : null;
-        runAfterCommit(() -> outboundEventDispatcher.dispatchEndWithRetry(
-                outboundEventId,
-                sessionId,
-                outboundPayload
-        ));
+        runAfterCommit(() -> {
+            broadcastSessionEndedIfConfigured(sessionId);
+            outboundEventDispatcher.dispatchEndWithRetry(
+                    outboundEventId,
+                    sessionId,
+                    outboundPayload
+            );
+        });
 
         return SessionResponseDto.from(saved);
+    }
+
+    private void broadcastSessionEndedIfConfigured(UUID sessionId) {
+        if (liveTranscriptBroadcaster != null) {
+            liveTranscriptBroadcaster.broadcastSessionEnded(sessionId);
+        }
     }
 
     private OutboundEvent saveOutboundEvent(

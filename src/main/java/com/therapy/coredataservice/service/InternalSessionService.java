@@ -26,13 +26,19 @@ import com.therapy.coredataservice.exception.ConflictException;
 import com.therapy.coredataservice.exception.ProblemCode;
 import com.therapy.coredataservice.exception.ProblemException;
 import com.therapy.coredataservice.exception.ResourceNotFoundException;
+import com.therapy.coredataservice.dto.session.TranscriptEntryDto;
 import com.therapy.coredataservice.repository.CharacterRepository;
 import com.therapy.coredataservice.repository.PatientRepository;
 import com.therapy.coredataservice.repository.SessionLiveEntryRepository;
 import com.therapy.coredataservice.repository.TherapySessionRepository;
+import com.therapy.coredataservice.websocket.LiveTranscriptBroadcaster;
+import com.therapy.coredataservice.websocket.LiveTranscriptSnapshotService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -66,6 +72,7 @@ public class InternalSessionService {
     private final PatientRepository patientRepository;
     private final CharacterRepository characterRepository;
     private final SessionLiveEntryRepository sessionLiveEntryRepository;
+    private final LiveTranscriptBroadcaster liveTranscriptBroadcaster;
 
     public InternalSessionService(
             TherapySessionRepository therapySessionRepository,
@@ -73,10 +80,28 @@ public class InternalSessionService {
             CharacterRepository characterRepository,
             SessionLiveEntryRepository sessionLiveEntryRepository
     ) {
+        this(
+                therapySessionRepository,
+                patientRepository,
+                characterRepository,
+                sessionLiveEntryRepository,
+                null
+        );
+    }
+
+    @Autowired
+    public InternalSessionService(
+            TherapySessionRepository therapySessionRepository,
+            PatientRepository patientRepository,
+            CharacterRepository characterRepository,
+            SessionLiveEntryRepository sessionLiveEntryRepository,
+            LiveTranscriptBroadcaster liveTranscriptBroadcaster
+    ) {
         this.therapySessionRepository = therapySessionRepository;
         this.patientRepository = patientRepository;
         this.characterRepository = characterRepository;
         this.sessionLiveEntryRepository = sessionLiveEntryRepository;
+        this.liveTranscriptBroadcaster = liveTranscriptBroadcaster;
     }
 
     public record CompleteArchiveResult(
@@ -194,6 +219,8 @@ public class InternalSessionService {
         entry.setOutcome(request.outcome());
 
         sessionLiveEntryRepository.save(entry);
+        TranscriptEntryDto entryDto = LiveTranscriptSnapshotService.fromLiveEntry(entry);
+        runAfterCommit(() -> broadcastTranscriptEntryIfConfigured(sessionId, entryDto));
         return new LiveEntryReceiptDto(sessionId, sequenceNumber, request.turnId());
     }
 
@@ -288,6 +315,7 @@ public class InternalSessionService {
         session.setTranscriptPayloadHash(payloadHash);
 
         TherapySession savedSession = therapySessionRepository.save(session);
+        runAfterCommit(() -> broadcastSessionEndedIfConfigured(sessionId));
 
         return new CompleteArchiveResult(
                 new SessionCompleteResponseDto(
@@ -576,5 +604,30 @@ public class InternalSessionService {
         entry.setTtsDirectives(item.ttsDirectives());
         entry.setAnimationTriggerId(item.animationTriggerId());
         return entry;
+    }
+
+    private void broadcastTranscriptEntryIfConfigured(UUID sessionId, TranscriptEntryDto entry) {
+        if (liveTranscriptBroadcaster != null) {
+            liveTranscriptBroadcaster.broadcastTranscriptEntry(sessionId, entry);
+        }
+    }
+
+    private void broadcastSessionEndedIfConfigured(UUID sessionId) {
+        if (liveTranscriptBroadcaster != null) {
+            liveTranscriptBroadcaster.broadcastSessionEnded(sessionId);
+        }
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 }
